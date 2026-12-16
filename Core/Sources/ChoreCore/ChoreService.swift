@@ -1,0 +1,222 @@
+import Foundation
+
+public struct BoardProblem: LocalizedError, Sendable {
+    public let errorDescription: String?
+    public init(_ text: String) { errorDescription = text }
+}
+
+/// What the app needs from a board, so previews and screenshots can run without Firebase.
+public protocol BoardBackend: Sendable {
+    func load(today: Day) async throws -> BoardState
+    func setTrashDone(_ done: Bool, due: Day, person: Person) async throws
+    func setKitchenDone(_ done: Bool, turn: KitchenTurn, config: HouseConfig) async throws
+    func reassign(due: Day, to person: Person?) async throws
+    /// Returns false when an alert was already pending.
+    func sendTrashAlert(due: Day, onDuty: Person, reporter: Person?) async throws -> Bool
+    func cancelAlert(id: String) async throws
+    func extraWork(person: Int) async throws -> [ExtraWork]
+    func addExtraWork(note: String, person: Person, day: Day) async throws
+    func editExtraWork(id: String, note: String) async throws
+    func removeExtraWork(id: String, person: Int) async throws
+    func save(_ plan: SettingsPlan) async throws
+}
+
+/// Reads and writes the same documents, with the same point rules, as the web dashboard.
+public final class ChoreService: BoardBackend {
+    private let db: Firestore
+    public init(db: Firestore) { self.db = db }
+
+    public func load(today: Day) async throws -> BoardState {
+        async let config = db.get("settings/config")
+        async let duties = db.list("duties")
+        async let kitchen = db.list("kitchenDuties")
+        async let overrides = db.list("dutyOverrides")
+        async let board = db.list("leaderboard")
+        async let alerts = pendingAlerts(due: today.dueSunday)
+
+        var state = BoardState()
+        state.config = try await HouseConfig(fields: config?.fields ?? [:])
+        state.trashDone = Self.completed(try await duties)
+        state.kitchenDone = Self.completed(try await kitchen)
+        for doc in try await overrides {
+            if let day = Day(doc.id), let person = doc.fields["personIndex"]?.int { state.overrides[day] = person }
+        }
+        for doc in try await board {
+            if let id = Int(doc.id) { state.scores[id] = Score(fields: doc.fields) }
+        }
+        state.pendingAlertID = try await alerts.first?.id
+        return state
+    }
+
+    private static func completed(_ docs: [FSDocument]) -> Set<Day> {
+        Set(docs.compactMap { $0.fields["completed"]?.bool == true ? Day($0.id) : nil })
+    }
+
+    private func pendingAlerts(due: Day) async throws -> [FSDocument] {
+        try await db.find("alerts", where: ["dueDate": .string(due.description), "status": .string("pending")], limit: 1)
+    }
+
+    // MARK: Duties
+
+    /// +10 points when a week goes from open to done, −10 when it goes back.
+    public func setTrashDone(_ done: Bool, due: Day, person: Person) async throws {
+        let dutyPath = "duties/\(due)", boardPath = "leaderboard/\(person.id)"
+        try await db.transaction { tx in
+            let duty = try await tx.get(dutyPath)
+            let board = try await tx.get(boardPath)?.fields ?? [:]
+            // Someone else may have tapped first: never award or remove points twice.
+            if (duty?.fields["completed"]?.bool == true) == done { return }
+
+            var refs = board["awardedRefs"]?.array ?? []
+            let award = FSValue.string("\(due)|assigned duty")
+            var points = board.count("points"), duties = board.count("dutiesCompleted")
+            if done {
+                if !refs.contains(award) { points += 10; duties += 1; refs.append(award) }
+            } else {
+                points = max(0, points - 10)
+                duties = max(0, duties - 1)
+                if let at = refs.firstIndex(of: award) { refs.remove(at: at) }
+            }
+
+            var fields: [String: FSValue] = [
+                "completed": .bool(done), "personIndex": .int(person.id), "personName": .string(person.name),
+                "completedBy": .string(done ? person.name : ""),
+            ]
+            if !done { fields["completedAt"] = .null }
+            tx.write(.set(dutyPath, fields, merge: true, serverTimes: done ? ["completedAt", "updatedAt"] : ["updatedAt"]))
+            tx.write(.set(boardPath, [
+                "name": .string(person.name), "points": .int(points), "dutiesCompleted": .int(duties),
+                "extraDuties": .int(board.count("extraDuties")), "alertsHandled": .int(board.count("alertsHandled")),
+                "achievements": board["achievements"]?.array.map(FSValue.array) ?? .array([]), "awardedRefs": .array(refs),
+            ], merge: true, serverTimes: ["updatedAt"]))
+        }
+    }
+
+    public func setKitchenDone(_ done: Bool, turn: KitchenTurn, config: HouseConfig) async throws {
+        var fields: [String: FSValue] = [
+            "completed": .bool(done), "groupId": .int(turn.group.id), "groupName": .string(turn.group.name),
+            "members": .array(turn.group.members.map { .string(config.name(of: $0)) }),
+        ]
+        if !done { fields["completedAt"] = .null }
+        try await db.commit([.set("kitchenDuties/\(turn.due)", fields, merge: true,
+                                  serverTimes: done ? ["completedAt", "updatedAt"] : ["updatedAt"])])
+    }
+
+    /// Gives one week to `person`, or back to the rotation when nil.
+    public func reassign(due: Day, to person: Person?) async throws {
+        let path = "dutyOverrides/\(due)"
+        guard let person else { return try await db.commit([.delete(path)]) }
+        try await db.commit([.set(path, ["personIndex": .int(person.id), "personName": .string(person.name)],
+                                  serverTimes: ["updatedAt"])])
+    }
+
+    // MARK: Alerts
+
+    public func sendTrashAlert(due: Day, onDuty: Person, reporter: Person?) async throws -> Bool {
+        guard try await pendingAlerts(due: due).isEmpty else { return false }
+        try await db.commit([.set("alerts/\(Firestore.newID())", [
+            "type": .string("trash_full"), "dueDate": .string(due.description),
+            "dutyPersonIndex": .int(onDuty.id), "dutyPerson": .string(onDuty.name),
+            "reportedByIndex": .int(reporter?.id ?? -1), "reportedBy": .string(reporter?.name ?? "A household member"),
+            "status": .string("pending"),
+        ], serverTimes: ["createdAt"])])
+        return true
+    }
+
+    public func cancelAlert(id: String) async throws {
+        try await db.commit([.update("alerts/\(id)", ["status": .string("cancelled")], serverTimes: ["cancelledAt"])])
+    }
+
+    // MARK: Extra work (+5 each)
+
+    public func extraWork(person: Int) async throws -> [ExtraWork] {
+        try await db.find("extraWork", where: ["personIndex": .int(person)]).map { doc in
+            ExtraWork(id: doc.id, personID: person, note: doc.fields["note"]?.string ?? "",
+                      date: doc.fields["date"]?.string ?? "", points: doc.fields.count("pointsAwarded"),
+                      createdAt: doc.fields["createdAt"]?.date)
+        }
+        .sorted { ($0.date, $0.createdAt ?? .distantPast) > ($1.date, $1.createdAt ?? .distantPast) }
+    }
+
+    public func addExtraWork(note: String, person: Person, day: Day) async throws {
+        let key = "\(day)_\(person.id)", boardPath = "leaderboard/\(person.id)"
+        let workPath = "extraWork/\(Firestore.newID())"
+        try await db.transaction { tx in
+            let count = (try await tx.get("extraDuties/\(key)")?.fields.count("count") ?? 0) + 1
+            let board = try await tx.get(boardPath)?.fields ?? [:]
+            let refs = board["awardedRefs"]?.array ?? []
+            let ref = FSValue.string("\(key)_\(count)|extra voluntary duty")
+            if refs.contains(ref) { throw BoardProblem("This extra work already has its points. Refresh and try again.") }
+
+            tx.write(.set("extraDuties/\(key)", [
+                "personIndex": .int(person.id), "personName": .string(person.name),
+                "date": .string(day.description), "count": .int(count),
+            ], merge: true, serverTimes: ["updatedAt"]))
+            tx.write(.set(boardPath, [
+                "name": .string(person.name), "points": .int(board.count("points") + 5),
+                "dutiesCompleted": .int(board.count("dutiesCompleted")), "extraDuties": .int(board.count("extraDuties") + 1),
+                "alertsHandled": .int(board.count("alertsHandled")),
+                "achievements": board["achievements"]?.array.map(FSValue.array) ?? .array([]), "awardedRefs": .array(refs + [ref]),
+            ], merge: true, serverTimes: ["updatedAt"]))
+            tx.write(.set(workPath, [
+                "personIndex": .int(person.id), "personName": .string(person.name), "date": .string(day.description),
+                "note": .string(note), "pointsAwarded": .int(5), "scoreRef": ref,
+                "extraDutyEntryId": .string(key), "extraDutyNumber": .int(count),
+            ], serverTimes: ["createdAt", "updatedAt"]))
+        }
+    }
+
+    public func editExtraWork(id: String, note: String) async throws {
+        try await db.commit([.update("extraWork/\(id)", ["note": .string(note)], serverTimes: ["updatedAt", "editedAt"])])
+    }
+
+    public func removeExtraWork(id: String, person: Int) async throws {
+        try await db.transaction { tx in
+            guard let work = try await tx.get("extraWork/\(id)")?.fields else {
+                throw BoardProblem("This entry was already removed.")
+            }
+            let awarded = work.count("pointsAwarded")
+            if awarded > 0 {
+                let boardPath = "leaderboard/\(person)"
+                let key = work["extraDutyEntryId"]?.string ?? "\(work["date"]?.string ?? "")_\(person)"
+                let board = try await tx.get(boardPath)?.fields ?? [:]
+                let extra = try await tx.get("extraDuties/\(key)")
+                var refs = board["awardedRefs"]?.array ?? []
+                if let ref = work["scoreRef"], let at = refs.firstIndex(of: ref) { refs.remove(at: at) }
+                tx.write(.set(boardPath, [
+                    "points": .int(max(0, board.count("points") - awarded)),
+                    "extraDuties": .int(max(0, board.count("extraDuties") - 1)), "awardedRefs": .array(refs),
+                ], merge: true, serverTimes: ["updatedAt"]))
+                if let extra {
+                    let left = max(0, extra.fields.count("count") - 1)
+                    tx.write(left == 0 ? .delete("extraDuties/\(key)")
+                             : .set("extraDuties/\(key)", ["count": .int(left)], merge: true, serverTimes: ["updatedAt"]))
+                }
+            }
+            tx.write(.delete("extraWork/\(id)"))
+        }
+    }
+
+    // MARK: Settings
+
+    public func save(_ plan: SettingsPlan) async throws {
+        let c = plan.config
+        var writes: [FSWrite] = [.set("settings/config", [
+            "names": .array(c.people.map { .string($0.name) }), "ids": .array(c.people.map { .int($0.id) }),
+            "nextId": .int(c.nextPersonID), "startDate": .string(c.trashStart.description),
+            "kitchen": .map([
+                "intervalWeeks": .int(c.kitchenIntervalWeeks), "startDate": .string(c.kitchenStart.description),
+                "groups": .array(c.groups.map {
+                    .map(["id": .int($0.id), "name": .string($0.name), "members": .array($0.members.map(FSValue.int))])
+                }),
+                "nextGroupId": .int(c.nextGroupID),
+            ]),
+            "updatedAt": .string(Timestamps.string(from: Date())),
+        ], merge: true)]
+        if let keep = plan.keepOnDuty {
+            writes.append(.set("dutyOverrides/\(keep.due)", ["personIndex": .int(keep.person.id), "personName": .string(keep.person.name)],
+                               serverTimes: ["updatedAt"]))
+        }
+        try await db.commit(writes)
+    }
+}
