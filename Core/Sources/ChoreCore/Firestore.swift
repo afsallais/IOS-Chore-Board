@@ -71,9 +71,9 @@ public enum Timestamps {
     public static func date(from text: String) -> Date? {
         let f = ISO8601DateFormatter()
         guard let dot = text.firstIndex(of: ".") else { return f.date(from: text) }
-        let fraction = text[text.index(after: dot)...].prefix { $0.isNumber }
-        let zone = text[text.index(dot, offsetBy: fraction.count + 1)...]
-        return f.date(from: text[..<dot] + zone)?.addingTimeInterval(Double("0." + fraction) ?? 0)
+        let fraction = String(text[text.index(after: dot)...].prefix { $0.isNumber })
+        let zone = String(text.dropFirst(text.distance(from: text.startIndex, to: dot) + 1 + fraction.count))
+        return f.date(from: String(text[..<dot]) + zone)?.addingTimeInterval(Double("0." + fraction) ?? 0)
     }
 }
 
