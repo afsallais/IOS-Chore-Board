@@ -1,0 +1,9 @@
+*.xcodeproj
+App/Info.plist
+.build/
+build/
+.DS_Store
+*.ipa
+build-sim/
+App/ChoreBoard.entitlements
+*.p8

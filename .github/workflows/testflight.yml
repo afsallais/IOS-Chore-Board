@@ -1,0 +1,69 @@
+name: Send to TestFlight
+
+# Started by hand: Actions → Send to TestFlight → Run workflow. Setup steps are in docs/TESTFLIGHT.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: testflight
+
+jobs:
+  upload:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the setup
+        env:
+          PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          ok=1; miss() { echo "::error::$1"; ok=0; }
+          [ -n "$KEY_ID" ] || miss "Add the repository secret ASC_KEY_ID."
+          [ -n "$ISSUER_ID" ] || miss "Add the repository secret ASC_ISSUER_ID."
+          [ -n "$TEAM_ID" ] || miss "Add the repository secret APPLE_TEAM_ID."
+          case "$PRIVATE_KEY" in *"BEGIN PRIVATE KEY"*) ;; *) miss "Add the repository secret ASC_PRIVATE_KEY with the whole text of the .p8 file." ;; esac
+          plist=App/GoogleService-Info.plist
+          if [ ! -f $plist ]; then miss "Upload GoogleService-Info.plist from Firebase into the App folder."
+          elif [ "$(/usr/libexec/PlistBuddy -c 'Print BUNDLE_ID' $plist)" != com.afsallais.choreboard ]; then
+            miss "GoogleService-Info.plist is for another app. The Firebase iOS app must use the bundle ID com.afsallais.choreboard."
+          elif [ "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' $plist)" != trash-removal-27506 ]; then
+            miss "GoogleService-Info.plist is from another Firebase project."
+          fi
+          [ $ok = 1 ]
+      - run: brew install xcodegen && xcodegen generate
+      - run: tools/archive.sh ${{ github.run_number }}
+      - run: tools/mark-push.sh
+      - name: Sign for the App Store
+        env:
+          PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          export DEVELOPER_DIR="$ARCHIVE_XCODE"
+          keys="$HOME/.appstoreconnect/private_keys"; mkdir -p "$keys"
+          (umask 077; printf '%s\n' "$PRIVATE_KEY" > "$keys/AuthKey_$KEY_ID.p8")
+          cat > build/export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/ChoreBoard.xcarchive -exportPath build/signed \
+            -exportOptionsPlist build/export.plist -allowProvisioningUpdates \
+            -authenticationKeyPath "$keys/AuthKey_$KEY_ID.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+          unzip -q build/signed/ChoreBoard.ipa -d build/check
+          codesign -d --entitlements - --xml build/check/Payload/ChoreBoard.app 2>/dev/null | grep -q aps-environment \
+            || { echo "::error::The signed app has no push permission. Turn on Push Notifications for the App ID at developer.apple.com."; exit 1; }
+      - name: Upload to TestFlight
+        run: DEVELOPER_DIR="$ARCHIVE_XCODE" xcrun altool --upload-app -t ios -f build/signed/ChoreBoard.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+      - name: Delete the key
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect"

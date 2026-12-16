@@ -1,16 +1,97 @@
 name: iOS build
+
 on:
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    branches: [main, ios-app]
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    runs-on: macos-15
+  test:
+    name: Test against a Firebase emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
-      - name: Build iOS app
-        run: xcodebuild -project ChoreBoard.xcodeproj -scheme ChoreBoard -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21" }
+      - name: Build tests
+        run: swift build --build-tests --package-path Core
+      - name: Run tests
+        shell: bash   # also turns on pipefail, so a failing test fails the step despite the tee
+        working-directory: emulator
+        run: |
+          npx --yes firebase-tools@14 emulators:exec --project demo-chore-board --only auth,firestore \
+            "swift test --package-path ../Core" | tee test.log
+          # The emulator tests skip themselves without an emulator; a skip here means nothing was checked.
+          ! grep -q "Test skipped" test.log
+
+  ipa:
+    # One job on purpose: GitHub often has too few free Macs to start two.
+    name: Build the iPhone app
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate the Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Build for iPhone, unsigned
+        run: tools/archive.sh ${{ github.run_number }}
+      - name: Package ChoreBoard.ipa
+        run: |
+          mkdir -p build/Payload
+          cp -R build/ChoreBoard.xcarchive/Products/Applications/ChoreBoard.app build/Payload/
+          (cd build && zip -qry ../ChoreBoard.ipa Payload)
+          ls -lh ChoreBoard.ipa
+      - name: Check the TestFlight push step
+        run: tools/mark-push.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: ChoreBoard-ipa, path: ChoreBoard.ipa, if-no-files-found: error }
+      - name: Check that the Firebase key accepts requests from outside the website
+        run: |
+          key=$(grep -o 'AIza[A-Za-z0-9_-]*' App/ChoreBoardApp.swift)
+          curl -sS -o /dev/null -w 'HTTP %{http_code}\n' --fail-with-body "https://identitytoolkit.googleapis.com/v1/projects?key=$key"
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project ChoreBoard.xcodeproj -scheme ChoreBoard -configuration Debug \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 -quiet build
+      - name: Take screenshots
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=[x for r,v in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for x in v if x['name'].startswith('iPhone')]
+          print(([x for x in d if x['name']=='iPhone 17'] or d)[-1]['udid'])")
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$id" build-sim/Build/Products/Debug-iphonesimulator/ChoreBoard.app
+          echo "PHONE=$id" >> "$GITHUB_ENV"
+          mkdir -p shots
+          shot() { # name, then launch arguments
+            name=$1; shift
+            xcrun simctl launch --terminate-running-process "$id" com.afsallais.choreboard -demo "$@"
+            sleep 8
+            xcrun simctl io "$id" screenshot "shots/$name.png"
+          }
+          shot warmup -tab 0
+          shot 0-who-are-you -tab 0
+          shot 1-board -me 0 -tab 0
+          shot 2-schedule -me 0 -tab 1
+          shot 3-points -me 0 -tab 2
+          shot 4-settings -me 0 -tab 3
+          shot 5-household -me 0 -tab 4
+          rm shots/warmup.png
+      - uses: actions/upload-artifact@v4
+        with: { name: screenshots, path: shots }
+      - name: Tap through the app
+        run: |
+          xcrun simctl uninstall "$PHONE" com.afsallais.choreboard
+          xcodebuild test -project ChoreBoard.xcodeproj -scheme ChoreBoard -destination "id=$PHONE" \
+            -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO ARCHS=arm64
