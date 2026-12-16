@@ -88,6 +88,7 @@ struct HouseholdEditor: View {
 
     var body: some View {
         Form {
+            Group {
             Section {
                 ForEach($draft.people) { $person in TextField("Name", text: $person.name) }
                     .onMove { draft.people.move(fromOffsets: $0, toOffset: $1) }
@@ -132,6 +133,8 @@ struct HouseholdEditor: View {
                     Text("Not in a group: \(unassigned.map(\.name).formatted(.list(type: .and))).")
                 }
             }
+            }
+            .listRowBackground(Color.board)
         }
         .environment(\.editMode, .constant(.active))
         .scrollContentBackground(.hidden)
