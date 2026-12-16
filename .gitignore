@@ -7,3 +7,9 @@ build/
 build-sim/
 App/ChoreBoard.entitlements
 *.p8
+android/.gradle/
+android/**/build/
+android/shots/
+android/*.apk
+*.p12
+*.pfx

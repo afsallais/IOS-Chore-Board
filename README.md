@@ -9,6 +9,8 @@ The iPhone app for [Trash-Removal](https://github.com/afsallais/Trash-Removal). 
 <img src="docs/screenshots/4-settings.png" width="200" alt="Settings">
 </p>
 
+**On Android?** See [android/README.md](android/README.md).
+
 ## Install from Windows (no Mac or Xcode)
 
 1. Open **Actions → iOS build**, pick the newest green run, and download **ChoreBoard-ipa** under *Artifacts*. Unzip it to get `ChoreBoard.ipa`.
