@@ -80,11 +80,14 @@ public enum Timestamps {
 public struct FSDocument: Sendable {
     public let id: String
     public let fields: [String: FSValue]
+    /// When the document last changed, exactly as the server wrote it.
+    let updateTime: String?
 
     init?(json: [String: Any]) {
         guard let name = json["name"] as? String, let last = name.split(separator: "/").last else { return nil }
         id = String(last)
         fields = FSValue.fields(json["fields"])
+        updateTime = json["updateTime"] as? String
     }
 }
 
@@ -126,7 +129,7 @@ enum HTTP {
     static func send(_ method: String, _ url: String, query: [URLQueryItem] = [], token: String? = nil, body: Any? = nil) async throws -> Any {
         guard var parts = URLComponents(string: url) else { throw URLError(.badURL) }
         if !query.isEmpty { parts.queryItems = query }
-        // URLComponents leaves "+" alone, but servers read it as a space; transaction ids contain it.
+        // URLComponents leaves "+" alone, but servers read it as a space.
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let target = parts.url else { throw URLError(.badURL) }
         var request = URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
@@ -263,10 +266,9 @@ public final class Firestore: Sendable {
         return documents
     }
 
-    public func get(_ path: String, transaction: String? = nil) async throws -> FSDocument? {
+    public func get(_ path: String) async throws -> FSDocument? {
         do {
-            let query = transaction.map { [URLQueryItem(name: "transaction", value: $0)] } ?? []
-            return FSDocument(json: try await call("GET", "\(root)/\(path)", query: query) as? [String: Any] ?? [:])
+            return FSDocument(json: try await call("GET", "\(root)/\(path)") as? [String: Any] ?? [:])
         } catch let error as FirebaseError where error.code == 404 {
             return nil
         }
@@ -286,41 +288,51 @@ public final class Firestore: Sendable {
         return rows.compactMap { ($0["document"] as? [String: Any]).flatMap(FSDocument.init(json:)) }
     }
 
-    public func commit(_ writes: [FSWrite], transaction: String? = nil) async throws {
-        var body: [String: Any] = ["writes": writes.map(encode)]
-        if let transaction { body["transaction"] = transaction }
-        _ = try await call("POST", "\(root):commit", body: body)
+    /// Saves all writes together, or none of them.
+    public func commit(_ writes: [FSWrite]) async throws {
+        try await commit(writes.map(encode))
+    }
+
+    private func commit(_ writes: [[String: Any]]) async throws {
+        _ = try await call("POST", "\(root):commit", body: ["writes": writes])
     }
 
     public final class Transaction {
-        let id: String
         private let store: Firestore
+        fileprivate var seen: [String: FSDocument?] = [:]
         fileprivate var writes: [FSWrite] = []
-        init(id: String, store: Firestore) { self.id = id; self.store = store }
+        init(store: Firestore) { self.store = store }
 
-        public func get(_ path: String) async throws -> FSDocument? { try await store.get(path, transaction: id) }
+        public func get(_ path: String) async throws -> FSDocument? {
+            let document = try await store.get(path)
+            seen.updateValue(document, forKey: path)
+            return document
+        }
         public func write(_ write: FSWrite) { writes.append(write) }
     }
 
-    /// Runs `body` and saves its writes together, starting over if another device changed the same documents.
+    /// Runs `body`, then saves its writes only if the documents it read and writes to are still
+    /// unchanged; otherwise starts over. This is how the web dashboard's transactions work too.
     public func transaction(_ body: (Transaction) async throws -> Void) async throws {
         var attempt = 0
         while true {
             attempt += 1
-            let json = try await call("POST", "\(root):beginTransaction", body: [String: Any]()) as? [String: Any] ?? [:]
-            let tx = Transaction(id: json["transaction"] as? String ?? "", store: self)
-            do {
-                try await body(tx)
-                try await commit(tx.writes, transaction: tx.id)
-                return
-            } catch {
-                if let e = error as? FirebaseError, e.status == "ABORTED", attempt < 5 {
-                    try await Task.sleep(nanoseconds: UInt64(attempt) * 250_000_000 + UInt64.random(in: 0..<200_000_000))
-                    continue
+            let tx = Transaction(store: self)
+            try await body(tx)
+            if tx.writes.isEmpty { return }
+            let writes = tx.writes.map { write -> [String: Any] in
+                var json = encode(write)
+                if let read = tx.seen[write.path] {
+                    if let time = read?.updateTime { json["currentDocument"] = ["updateTime": time] }
+                    else { json["currentDocument"] = ["exists": false] }
                 }
-                // Release the read locks; the original error is the one worth reporting.
-                _ = try? await call("POST", "\(root):rollback", body: ["transaction": tx.id])
-                throw error
+                return json
+            }
+            do {
+                return try await commit(writes)
+            } catch let error as FirebaseError
+                where ["ABORTED", "FAILED_PRECONDITION", "ALREADY_EXISTS", "NOT_FOUND"].contains(error.status) && attempt < 6 {
+                try await Task.sleep(nanoseconds: UInt64(attempt) * 150_000_000 + UInt64.random(in: 0..<200_000_000))
             }
         }
     }

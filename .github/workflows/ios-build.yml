@@ -25,6 +25,7 @@ jobs:
       - name: Build tests
         run: swift build --build-tests --package-path Core
       - name: Run tests
+        shell: bash   # also turns on pipefail, so a failing test fails the step despite the tee
         working-directory: emulator
         run: |
           npx --yes firebase-tools@14 emulators:exec --project demo-chore-board --only auth,firestore \
