@@ -3,7 +3,7 @@ name: iOS build
 on:
   push:
     branches: [main, ios-app]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", "android/**", ".github/workflows/android-build.yml"]
   workflow_dispatch:
 
 permissions:

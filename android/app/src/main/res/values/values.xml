@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wall">#061534</color>
+    <color name="signal">#FFC61E</color>
+    <style name="Theme.ChoreBoard" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/wall</item>
+    </style>
+</resources>
