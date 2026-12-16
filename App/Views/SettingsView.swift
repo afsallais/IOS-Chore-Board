@@ -33,6 +33,16 @@ struct SettingsView: View {
                     .listRowBackground(Color.board)
                 }
                 Section {
+                    Toggle("Trash is full alerts", isOn: Binding(get: { model.push.isOn }, set: { on in Task { await model.setPush(on) } }))
+                        .disabled(!model.push.isAvailable)
+                } header: { Text("Notifications") } footer: {
+                    if !model.push.isAvailable { Text(Push.needsTestFlight) }
+                    else if let problem = model.push.problem { Text(problem).foregroundStyle(Color.coral) }
+                    else if model.push.isOn { Text(model.push.isRegistered ? "On. You'll be told when someone reports it and it's your week." : "Connecting…") }
+                    else { Text("Get told when someone reports it and it's your week.") }
+                }
+                .listRowBackground(Color.board)
+                Section {
                     Toggle("Remind me on my duty days", isOn: Binding(get: { model.reminders.isOn }, set: { on in
                         Task {
                             if await model.reminders.turn(on: on) { model.updateReminders() } else { remindersBlocked = true }

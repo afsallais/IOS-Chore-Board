@@ -37,25 +37,22 @@ jobs:
     # One job on purpose: GitHub often has too few free Macs to start two.
     name: Build the iPhone app
     runs-on: macos-15
+    permissions: { contents: write }
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - name: Generate the Xcode project
         run: brew install xcodegen && xcodegen generate
       - name: Build for iPhone, unsigned
-        run: |
-          # The newest Xcode on the machine, so the app gets the current iOS look.
-          export DEVELOPER_DIR="$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)/Contents/Developer"
-          xcodebuild -version
-          xcodebuild -project ChoreBoard.xcodeproj -scheme ChoreBoard -configuration Release \
-            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet build
+        run: tools/archive.sh ${{ github.run_number }}
       - name: Package ChoreBoard.ipa
         run: |
           mkdir -p build/Payload
-          cp -R build/Build/Products/Release-iphoneos/ChoreBoard.app build/Payload/
+          cp -R build/ChoreBoard.xcarchive/Products/Applications/ChoreBoard.app build/Payload/
           (cd build && zip -qry ../ChoreBoard.ipa Payload)
           ls -lh ChoreBoard.ipa
+      - name: Check the TestFlight push step
+        run: tools/mark-push.sh
       - uses: actions/upload-artifact@v4
         with: { name: ChoreBoard-ipa, path: ChoreBoard.ipa, if-no-files-found: error }
       - name: Check that the Firebase key accepts requests from outside the website
@@ -99,3 +96,9 @@ jobs:
           xcrun simctl uninstall "$PHONE" com.afsallais.choreboard
           xcodebuild test -project ChoreBoard.xcodeproj -scheme ChoreBoard -destination "id=$PHONE" \
             -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO ARCHS=arm64
+      - name: Commit screenshots
+        run: |
+          for f in shots/*.png; do sips -Z 1400 "$f" --out "docs/screenshots/$(basename "$f")" >/dev/null; done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots && git commit -qm "Update screenshots" && git push

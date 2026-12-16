@@ -4,3 +4,6 @@ App/Info.plist
 build/
 .DS_Store
 *.ipa
+build-sim/
+App/ChoreBoard.entitlements
+*.p8

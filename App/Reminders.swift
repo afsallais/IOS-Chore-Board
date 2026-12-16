@@ -2,8 +2,8 @@ import SwiftUI
 import UserNotifications
 import ChoreCore
 
-/// Reminders the phone schedules for itself. Push notifications need a paid Apple developer
-/// account, so the app plans your own duty days ahead each time it syncs.
+/// Reminders the phone schedules for itself. The app plans your own duty days
+/// ahead each time it syncs.
 @MainActor @Observable
 final class Reminders {
     private(set) var isOn = UserDefaults.standard.bool(forKey: "remindersOn")

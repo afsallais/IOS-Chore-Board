@@ -3,6 +3,7 @@ import ChoreCore
 
 @main
 struct ChoreBoardApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel(backend: ChoreBoardApp.backend)
     @Environment(\.scenePhase) private var phase
 
@@ -18,9 +19,17 @@ struct ChoreBoardApp: App {
         }
     }
 
+    static var isDemo: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-demo")
+        #else
+        return false
+        #endif
+    }
+
     private static var backend: BoardBackend {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-demo") { return DemoBackend() }
+        if isDemo { return DemoBackend() }
         #endif
         let project = FirebaseProject.household
         let auth = AnonymousAuth(project: project, savedRefreshToken: UserDefaults.standard.string(forKey: "refreshToken")) {

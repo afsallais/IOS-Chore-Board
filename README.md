@@ -20,10 +20,14 @@ With a free Apple ID the app stops opening after 7 days until it is installed ag
 
 Needs iOS 17 or later. Artifacts expire after 90 days; use **Run workflow** to build a new one.
 
+## Share it and get push alerts
+
+With a paid Apple developer account, GitHub can send the app to TestFlight. See [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md).
+
 ## Differences from the web board
 
 - It checks for changes every 30 seconds while open, rather than instantly.
-- It can't receive "trash is full" push notifications, which need a paid Apple developer account. It can *send* those alerts, and can remind you on your own duty days.
+- "Trash is full" push alerts only arrive in the TestFlight version. Any version can send them, and can remind you on your own duty days.
 
 ## How it's built
 

@@ -117,6 +117,21 @@ final class EmulatorTests: XCTestCase {
         XCTAssertEqual(state.kitchenDone, [])
     }
 
+    func testDeviceFollowsThePersonUsingIt() async throws {
+        let db = try await connect(), service = ChoreService(db: db)
+        let token = "abc_DEF-1:APA91b_x-Y"     // FCM tokens contain a colon
+        try await service.registerDevice(token: token, person: anna)
+        try await service.registerDevice(token: token, person: ben)
+        // The query the alert sender runs.
+        let mine = try await db.find("devices", where: ["personIndex": .int(4)])
+        XCTAssertEqual(mine.map(\.fields["token"]), [.string(token)])
+        let old = try await db.find("devices", where: ["personIndex": .int(0)])
+        XCTAssertTrue(old.isEmpty)
+        try await service.unregisterDevice(token: token)
+        let left = try await db.list("devices")
+        XCTAssertTrue(left.isEmpty)
+    }
+
     func testSignInIsRemembered() async throws {
         _ = try await connect()
         let env = ProcessInfo.processInfo.environment

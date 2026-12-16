@@ -9,6 +9,7 @@ struct BoardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
+                    if model.push.shouldAsk { PushInvite() }
                     TrashPanel()
                     KitchenPanel()
                     SyncBadge()
@@ -44,6 +45,19 @@ private struct Panel<Content: View>: View {
     }
 }
 
+private struct PushInvite: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        Panel {
+            Text("Get an alert when the trash is full and it's your week?").font(.headline).foregroundStyle(Color.paper)
+            HStack(spacing: 12) {
+                Button("Not now") { model.push.dismissInvite() }.buttonStyle(SignButton(color: .muted, filled: false))
+                Button("Turn on") { Task { await model.setPush(true) } }.buttonStyle(SignButton())
+            }
+        }
+    }
+}
+
 private struct PanelTitle: View {
     let title: String
     let detail: String
@@ -66,20 +80,6 @@ private struct DueLine: View {
             else if due - today <= 0 { Tag(text: "Due today", color: .coral) }
             else { Tag(text: due - today == 1 ? "Due tomorrow" : "Due in \(due - today) days") }
         }
-    }
-}
-
-private struct LateNote: View {
-    let who: String
-    let markDone: () -> Void
-    var body: some View {
-        HStack {
-            Text("\(who) didn't mark the last turn done.").font(.subheadline.weight(.semibold)).foregroundStyle(Color.coral)
-            Spacer()
-            Button("Mark done", action: markDone).font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-        }
-        .padding(.leading, 10)
-        .overlay(alignment: .leading) { Color.coral.frame(width: 4) }
     }
 }
 
@@ -119,16 +119,11 @@ private struct TrashPanel: View {
         let due = model.today.dueSunday
         let done = model.board?.trashDone.contains(due) == true
         let who = model.trashPerson(on: due)
-        let last = due - 7
 
         Panel {
             PanelTitle(title: "Trash", detail: who?.id == model.me ? "Your week" : "This week")
             FlapNames(names: [who?.name ?? "—"])
             DueLine(due: due, today: model.today, done: done)
-            if last >= model.config.trashStart, model.board?.trashDone.contains(last) == false, let late = model.trashPerson(on: last) {
-                LateNote(who: late.name) { Task { await model.setTrashDone(true, due: last) } }
-                    .disabled(model.busy.contains("trash-\(last)"))
-            }
             DoneButton(done: done, busy: model.busy.contains("trash-\(due)")) {
                 Task { await model.setTrashDone(!done, due: due) }
             }
@@ -147,7 +142,7 @@ private struct TrashPanel: View {
                     .confirmationDialog("Alert \(who?.name ?? "them")?", isPresented: $confirmAlert, titleVisibility: .visible) {
                         Button("Send alert") { Task { await model.sendAlert() } }
                     } message: {
-                        Text("They get a notification if they turned them on in the web app.")
+                        Text("They get a notification within a few minutes, if they turned alerts on.")
                     }
             }
             UpNext(turns: (1...3).map { week in
@@ -168,11 +163,6 @@ private struct KitchenPanel: View {
                 PanelTitle(title: "Kitchen", detail: turn.group.name)
                 FlapNames(names: turn.group.members.map(model.config.name(of:)))
                 DueLine(due: turn.due, today: model.today, done: done)
-                if let last = model.config.kitchenTurn(index: turn.index - 1), last.due >= model.config.kitchenStart,
-                   model.board?.kitchenDone.contains(last.due) == false {
-                    LateNote(who: model.names(last.group)) { Task { await model.setKitchenDone(true, turn: last) } }
-                        .disabled(model.busy.contains("kitchen-\(last.due)"))
-                }
                 DoneButton(done: done, busy: model.busy.contains("kitchen-\(turn.due)")) {
                     Task { await model.setKitchenDone(!done, turn: turn) }
                 }

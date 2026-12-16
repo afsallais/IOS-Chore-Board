@@ -7,6 +7,9 @@ options:
 packages:
   ChoreCore:
     path: Core
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: 12.0.0
 targets:
   ChoreBoard:
     type: application
@@ -14,6 +17,12 @@ targets:
     sources: [App]
     dependencies:
       - package: ChoreCore
+      - package: Firebase
+        product: FirebaseMessaging
+    entitlements:
+      path: App/ChoreBoard.entitlements
+      properties:
+        aps-environment: production
     info:
       path: App/Info.plist
       properties:
@@ -26,6 +35,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIAppFonts: [BarlowCondensed-Bold.ttf, BarlowCondensed-SemiBold.ttf]
         ITSAppUsesNonExemptEncryption: false
+        FirebaseAppDelegateProxyEnabled: false
+        FirebaseMessagingAutoInitEnabled: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.afsallais.choreboard

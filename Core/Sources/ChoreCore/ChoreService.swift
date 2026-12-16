@@ -19,6 +19,9 @@ public protocol BoardBackend: Sendable {
     func editExtraWork(id: String, note: String) async throws
     func removeExtraWork(id: String, person: Int) async throws
     func save(_ plan: SettingsPlan) async throws
+    /// Sends "trash is full" alerts for `person` to this phone.
+    func registerDevice(token: String, person: Person) async throws
+    func unregisterDevice(token: String) async throws
 }
 
 /// Reads and writes the same documents, with the same point rules, as the web dashboard.
@@ -195,6 +198,20 @@ public final class ChoreService: BoardBackend {
             }
             tx.write(.delete("extraWork/\(id)"))
         }
+    }
+
+    // MARK: Push
+
+    /// Same document the web app writes, so the existing alert sender finds it.
+    public func registerDevice(token: String, person: Person) async throws {
+        try await db.commit([.set("devices/\(token)", [
+            "token": .string(token), "personIndex": .int(person.id), "personName": .string(person.name),
+            "platform": .string("ios-app"),
+        ], merge: true, serverTimes: ["updatedAt"])])
+    }
+
+    public func unregisterDevice(token: String) async throws {
+        try await db.commit([.delete("devices/\(token)")])
     }
 
     // MARK: Settings

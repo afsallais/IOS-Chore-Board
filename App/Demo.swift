@@ -41,5 +41,7 @@ actor DemoBackend: BoardBackend {
     func editExtraWork(id: String, note: String) { if let i = work.firstIndex(where: { $0.id == id }) { work[i].note = note } }
     func removeExtraWork(id: String, person: Int) { work.removeAll { $0.id == id } }
     func save(_ plan: SettingsPlan) { state.config = plan.config }
+    func registerDevice(token: String, person: Person) {}
+    func unregisterDevice(token: String) {}
 }
 #endif

@@ -18,10 +18,11 @@ final class AppModel {
             UserDefaults.standard.set(me, forKey: "me")
             extraWork = nil
             updateReminders()
-            Task { await loadExtraWork() }
+            Task { await loadExtraWork(); await registerForPush() }
         }
     }
     let reminders = Reminders()
+    let push = Push.shared
 
     private let backend: BoardBackend
     private var syncTask: Task<Void, Never>?
@@ -30,6 +31,7 @@ final class AppModel {
 
     init(backend: BoardBackend) {
         self.backend = backend
+        defer { push.onToken = { [weak self] in Task { await self?.registerForPush() } } }
         me = UserDefaults.standard.object(forKey: "me") == nil ? nil : UserDefaults.standard.integer(forKey: "me")
         // Show the last known board at once, so the app is useful offline.
         if let data = UserDefaults.standard.data(forKey: Self.cacheKey) {
@@ -80,6 +82,7 @@ final class AppModel {
             }
             sync = .live
             updateReminders()
+            await registerForPush()
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
             sync = .failed(Self.explain(error))
@@ -94,6 +97,33 @@ final class AppModel {
     func updateReminders() {
         guard let board, let me else { return }
         reminders.schedule(board: board, me: me, today: today)
+    }
+
+    // MARK: Push
+
+    func setPush(_ on: Bool) async {
+        if on {
+            if await push.turnOn() { await registerForPush() }
+        } else {
+            let token = push.registeredToken
+            push.turnOff()
+            if let token {
+                do { try await backend.unregisterDevice(token: token) } catch { problem = Self.explain(error) }
+            }
+        }
+    }
+
+    /// Ties this phone to whoever is using it. Runs after every sync, but only writes when something changed.
+    func registerForPush() async {
+        guard push.isOn, let person = mePerson, let token = push.token, push.needsRegistering(person) else { return }
+        do {
+            let old = push.registeredToken
+            try await backend.registerDevice(token: token, person: person)
+            push.registered(person)
+            if let old, old != token { try? await backend.unregisterDevice(token: old) }
+        } catch {
+            push.failed("Couldn't register this phone: \(Self.explain(error))")
+        }
     }
 
     private static func explain(_ error: Error) -> String {
