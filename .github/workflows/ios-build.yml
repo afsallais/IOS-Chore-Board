@@ -1,0 +1,16 @@
+name: iOS build
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+      - name: Build iOS app
+        run: xcodebuild -project ChoreBoard.xcodeproj -scheme ChoreBoard -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
