@@ -14,7 +14,7 @@ android {
         applicationId = "com.afsallais.choreboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("build") as String?)?.toInt() ?: 1
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
