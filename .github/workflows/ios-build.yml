@@ -34,9 +34,10 @@ jobs:
           ! grep -q "Test skipped" test.log
 
   ipa:
+    # One job on purpose: GitHub often has too few free Macs to start two.
     name: Build the iPhone app
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - name: Generate the Xcode project
@@ -44,7 +45,7 @@ jobs:
       - name: Build for iPhone, unsigned
         run: |
           # The newest Xcode on the machine, so the app gets the current iOS look.
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)"
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)/Contents/Developer"
           xcodebuild -version
           xcodebuild -project ChoreBoard.xcodeproj -scheme ChoreBoard -configuration Release \
             -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build \
@@ -61,18 +62,10 @@ jobs:
         run: |
           key=$(grep -o 'AIza[A-Za-z0-9_-]*' App/ChoreBoardApp.swift)
           curl -sS -o /dev/null -w 'HTTP %{http_code}\n' --fail-with-body "https://identitytoolkit.googleapis.com/v1/projects?key=$key"
-
-  screenshots:
-    name: Walkthrough and screenshots
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - run: brew install xcodegen && xcodegen generate
       - name: Build for the simulator
         run: |
           xcodebuild -project ChoreBoard.xcodeproj -scheme ChoreBoard -configuration Debug \
-            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build-sim \
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 -quiet build
       - name: Take screenshots
         run: |
@@ -82,7 +75,7 @@ jobs:
           print(([x for x in d if x['name']=='iPhone 17'] or d)[-1]['udid'])")
           xcrun simctl bootstatus "$id" -b
           xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100
-          xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/ChoreBoard.app
+          xcrun simctl install "$id" build-sim/Build/Products/Debug-iphonesimulator/ChoreBoard.app
           echo "PHONE=$id" >> "$GITHUB_ENV"
           mkdir -p shots
           shot() { # name, then launch arguments
@@ -105,4 +98,4 @@ jobs:
         run: |
           xcrun simctl uninstall "$PHONE" com.afsallais.choreboard
           xcodebuild test -project ChoreBoard.xcodeproj -scheme ChoreBoard -destination "id=$PHONE" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO ARCHS=arm64
+            -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO ARCHS=arm64
