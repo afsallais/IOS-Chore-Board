@@ -119,6 +119,7 @@ private struct WeekSheet: View {
             .navigationTitle(due.long)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } } }
+            .problemAlert()
         }
     }
 }

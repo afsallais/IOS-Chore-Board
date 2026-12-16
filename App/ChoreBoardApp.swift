@@ -40,18 +40,18 @@ struct RootView: View {
     @State private var tab = RootView.firstTab
 
     var body: some View {
-        @Bindable var model = model
         TabView(selection: $tab) {
             BoardView().tabItem { Label("Board", systemImage: "rectangle.split.1x2.fill") }.tag(0)
             ScheduleView().tabItem { Label("Schedule", systemImage: "calendar") }.tag(1)
             PointsView().tabItem { Label("Points", systemImage: "trophy.fill") }.tag(2)
             SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(3)
+            #if DEBUG
+            if tab == 4, model.board != nil {     // only for the screenshot job
+                NavigationStack { HouseholdEditor(config: model.config) }.tabItem { Text("Household") }.tag(4)
+            }
+            #endif
         }
-        .alert("That didn't work", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(model.problem ?? "")
-        }
+        .problemAlert()
         .sheet(isPresented: Binding(get: { model.needsName }, set: { _ in })) {
             WhoAreYouView().interactiveDismissDisabled()
         }

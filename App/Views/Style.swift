@@ -151,3 +151,19 @@ struct NoBoard: View {
         .background(Color.wall)
     }
 }
+
+private struct ProblemAlert: ViewModifier {
+    @Environment(AppModel.self) private var model
+    func body(content: Content) -> some View {
+        content.alert("That didn't work", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(model.problem ?? "")
+        }
+    }
+}
+
+extension View {
+    /// Shows what went wrong with the last change. Sheets need their own, as they cover the one behind them.
+    func problemAlert() -> some View { modifier(ProblemAlert()) }
+}

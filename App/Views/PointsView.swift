@@ -54,7 +54,7 @@ struct PointsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(person.name).font(.headline).foregroundStyle(person.id == model.me ? Color.signal : Color.paper)
                 if !score.badges.isEmpty {
-                    Text(score.badges.compactMap { Self.badges[$0] }.joined(separator: "  ")).font(.caption).foregroundStyle(Color.muted)
+                    Text(score.badges.compactMap { Self.badges[$0]?.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: "  ")).font(.caption).foregroundStyle(Color.muted)
                 }
             }
             Spacer()
@@ -119,9 +119,7 @@ private struct ExtraWorkSheet: View {
                         .disabled(text.isEmpty || model.busy.contains("work"))
                 }
             }
-            .alert("That didn't work", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
-                Button("OK") {}
-            } message: { Text(model.problem ?? "") }
+            .problemAlert()
         }
     }
 }

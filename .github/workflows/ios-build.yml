@@ -61,7 +61,7 @@ jobs:
           curl -sS -o /dev/null -w 'HTTP %{http_code}\n' --fail-with-body "https://identitytoolkit.googleapis.com/v1/projects?key=$key"
 
   screenshots:
-    name: Screenshots with made-up people
+    name: Walkthrough and screenshots
     runs-on: macos-26
     permissions: { contents: write }
     timeout-minutes: 30
@@ -82,6 +82,7 @@ jobs:
           xcrun simctl bootstatus "$id" -b
           xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100
           xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/ChoreBoard.app
+          echo "PHONE=$id" >> "$GITHUB_ENV"
           mkdir -p shots
           shot() { # name, then launch arguments
             name=$1; shift
@@ -89,12 +90,13 @@ jobs:
             sleep 8
             xcrun simctl io "$id" screenshot "shots/$name.png"
           }
-          shot warmup -me 0 -tab 0
+          shot warmup -tab 0
           shot 0-who-are-you -tab 0
           shot 1-board -me 0 -tab 0
           shot 2-schedule -me 0 -tab 1
           shot 3-points -me 0 -tab 2
           shot 4-settings -me 0 -tab 3
+          shot 5-household -me 0 -tab 4
           rm shots/warmup.png
       - uses: actions/upload-artifact@v4
         with: { name: screenshots, path: shots }
@@ -105,3 +107,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/screenshots && git commit -qm "Update screenshots" && git push
+      - name: Tap through the app
+        run: |
+          xcrun simctl uninstall "$PHONE" com.afsallais.choreboard
+          xcodebuild test -project ChoreBoard.xcodeproj -scheme ChoreBoard -destination "id=$PHONE" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO ARCHS=arm64
