@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [main, android-app]
+    branches: [main]
     paths: ["android/**", "!android/**.md", "emulator/**", "Core/Tests/ChoreCoreTests/Fixtures/**", ".github/workflows/android-build.yml"]
   workflow_dispatch:
 
@@ -77,24 +77,3 @@ jobs:
           path: |
             android/shots
             android/app/build/reports/androidTests
-
-  key-check:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-      - shell: powershell
-        run: |
-          Get-Content android/make-signing-key.ps1 -Raw | iex
-          $d = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "ChoreBoard signing key"
-          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$d\choreboard-android.pfx"))
-          $p = Get-Content "$d\password.txt" -Raw
-          [IO.File]::WriteAllBytes("$pwd\back.p12", [Convert]::FromBase64String($b))
-          $env:KP = $p
-          & "$env:JAVA_HOME_21_X64\bin\keytool.exe" -list -keystore back.p12 -storetype PKCS12 -storepass:env KP
-          if ($LASTEXITCODE) { exit 1 }
-          $bt = Get-ChildItem "$env:ANDROID_HOME\build-tools" | Where-Object Name -like "3*" | Sort-Object Name | Select-Object -Last 1
-          Set-Content x.txt hi; & "$env:JAVA_HOME_21_X64\bin\jar.exe" cf x.jar x.txt
-          $env:JAVA_HOME = $env:JAVA_HOME_21_X64
-          & "$($bt.FullName)\apksigner.bat" sign --min-sdk-version 26 --ks back.p12 --ks-type PKCS12 --ks-pass env:KP --out signed.apk x.jar
-          & "$($bt.FullName)\apksigner.bat" verify --min-sdk-version 26 --print-certs signed.apk
-          if ($LASTEXITCODE) { exit 1 }
