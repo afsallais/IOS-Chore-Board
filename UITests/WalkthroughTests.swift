@@ -10,9 +10,22 @@ final class WalkthroughTests: XCTestCase {
 
         // First launch asks for a name.
         tap(app.buttons["Priya"])
-        // Mark this week's trash done, then undo is offered.
-        tap(app.buttons["Mark as done"].firstMatch)
-        XCTAssertTrue(app.staticTexts["✓ Done"].firstMatch.waitForExistence(timeout: 5))
+        // Both duties fit on one screen, without scrolling.
+        let done = app.buttons.matching(identifier: "Mark as done")
+        XCTAssertTrue(done.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(done.count, 2)
+        XCTAssertTrue(done.element(boundBy: 1).isHittable)
+        // An alert can be sent and cancelled.
+        tap(app.buttons["Trash is full"])
+        tap(app.buttons["Send alert"])
+        tap(app.buttons["Cancel the alert"])
+        XCTAssertTrue(app.buttons["Trash is full"].waitForExistence(timeout: 5))
+        // Mark this week's trash done, undo it, and mark it again.
+        tap(done.firstMatch)
+        tap(app.buttons["Undo Trash"])
+        XCTAssertTrue(app.buttons["Trash is full"].waitForExistence(timeout: 5))
+        tap(done.firstMatch)
+        XCTAssertTrue(app.buttons["Undo Trash"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Trash is full"].exists)
 
         tap(app.tabBars.buttons["Schedule"])

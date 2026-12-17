@@ -6,12 +6,12 @@ import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 
 /** Made-up household for tests and screenshots. Debug builds only; never talks to Firebase. */
-class DemoBackend(today: LocalDate = LocalDate.now()) : BoardBackend {
+class DemoBackend(today: LocalDate = LocalDate.now(), finished: Boolean = false) : BoardBackend {
     private val due = today.dueSunday
     private val state = MutableStateFlow(BoardState(
         config = HouseConfig(listOf("Maya", "Jonas", "Priya", "Tom", "Elif").mapIndexed(::Person), 5, due.minusWeeks(10), 1, due.minusWeeks(10)).withPairs(),
-        trashDone = (2L..9L).map { due.minusWeeks(it) }.toSet(),
-        kitchenDone = (0L..9L).map { due.minusWeeks(it) }.toSet(),
+        trashDone = ((2L..9L) + if (finished) listOf(0L) else emptyList()).map { due.minusWeeks(it) }.toSet(),
+        kitchenDone = ((if (finished) 0L else 1L)..9L).map { due.minusWeeks(it) }.toSet(),
         overrides = mapOf(due.plusWeeks(2) to 4),
         scores = mapOf(0 to Score(115, 8, 7), 1 to Score(60, 5, 2), 2 to Score(85, 6, 5, 1), 3 to Score(30, 3)),
         absences = listOf(Absence("away", 3, due.minusDays(2), due.plusDays(4))),
