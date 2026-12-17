@@ -2,7 +2,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main, ios-features]
+    branches: [main]
     paths-ignore: ["**.md", "docs/**", "android/**", ".github/workflows/android-build.yml"]
   workflow_dispatch:
 
@@ -36,7 +36,6 @@ jobs:
   ipa:
     # One job on purpose: GitHub often has too few free Macs to start two.
     name: Build the iPhone app
-    permissions: { contents: write }
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -106,10 +105,3 @@ jobs:
           xcrun simctl uninstall "$PHONE" com.afsallais.choreboard
           xcodebuild test -project ChoreBoard.xcodeproj -scheme ChoreBoard -destination "id=$PHONE" \
             -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO ARCHS=arm64
-      - name: Commit screenshots
-        if: always()
-        run: |
-          for f in shots/*.png; do sips -Z 1400 "$f" --out "docs/screenshots/$(basename "$f")" >/dev/null; done
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots && git commit -qm "Update screenshots" && git push

@@ -211,7 +211,7 @@ private struct CostsList: View {
                     }
                     Button("Mark as paid", systemImage: "checkmark") { settling = debt }.disabled(model.busy.contains("cost"))
                 }
-                .buttonStyle(.borderless).font(.subheadline.weight(.semibold))
+                .labelStyle(.titleOnly).buttonStyle(.borderless).font(.subheadline.weight(.semibold))
             }
         }
         .padding(.vertical, 4)
@@ -224,7 +224,7 @@ private struct CostsList: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(e.isPayment ? "\(name(e.paidBy)) paid \(e.sharedBy.first.map(name) ?? "—")" : e.title).foregroundStyle(Color.paper)
-                    Text(e.isPayment ? e.date.short : "\(e.date.short) · paid by \(name(e.paidBy)) · \(e.sharedBy.count == model.config.people.count ? "everyone" : "\(e.sharedBy.count) sharing")")
+                    Text(e.isPayment ? e.date.short : "\(e.date.short) · paid by \(e.paidBy == model.me ? "you" : model.config.name(of: e.paidBy)) · \(e.sharedBy.count == model.config.people.count ? "everyone" : "\(e.sharedBy.count) sharing")")
                         .font(.caption).foregroundStyle(Color.muted)
                 }
                 Spacer()
