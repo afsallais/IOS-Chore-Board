@@ -82,7 +82,7 @@ private struct DueLine: View {
 
 private struct NextLine: View {
     let who: String, due: Day
-    var body: some View { Text("Next: \(who), \(due.short)").font(.subheadline).foregroundStyle(Color.muted) }
+    var body: some View { Text("Next: \(who) (\(due.short))").font(.subheadline).foregroundStyle(Color.muted) }
 }
 
 /// Two buttons next to each other, or stacked when large text doesn't leave room.
