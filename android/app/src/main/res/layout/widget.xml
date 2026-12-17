@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:orientation="horizontal" android:padding="14dp">
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/trash" android:textColor="@color/accent" android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/trash_name" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:autoSizeTextType="uniform"
+            android:autoSizeMaxTextSize="30sp" android:autoSizeMinTextSize="12sp" android:gravity="center_vertical" android:maxLines="1" android:text="—" android:textColor="@color/paper" android:textStyle="bold" />
+        <TextView android:id="@+id/trash_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:textColor="@color/paper" android:textSize="13sp" android:textStyle="bold" />
+        <TextView android:id="@+id/trash_next" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:textColor="@color/muted" android:textSize="12sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/kitchen" android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical" android:visibility="gone">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/kitchen" android:textColor="@color/accent" android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/kitchen_name" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:autoSizeTextType="uniform"
+            android:autoSizeMaxTextSize="22sp" android:autoSizeMinTextSize="11sp" android:gravity="center_vertical" android:maxLines="2" android:textColor="@color/paper" android:textStyle="bold" />
+        <TextView android:id="@+id/kitchen_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:textColor="@color/paper" android:textSize="13sp" android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

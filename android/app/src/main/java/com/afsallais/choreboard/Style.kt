@@ -23,7 +23,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -47,17 +50,31 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-// The web board's colours: enamel-blue station sign, yellow lettering.
-val Wall = Color(0xFF061534)
-val BoardBlue = Color(0xFF0A2B6E)
-val Frame = Color(0xFF1D4AA8)
-val Ink = Color(0xFF06173F)
-val Paper = Color(0xFFF6F1DE)
-val Muted = Color(0xFFA9BDE6)
-val Hairline = Color(0x2EF6F1DE)
+/** The web board's colours: enamel-blue station sign, yellow lettering. */
+class Palette(val wall: Color, val board: Color, val frame: Color, val paper: Color, val muted: Color, val accent: Color, val coral: Color, val go: Color)
+private val Night = Palette(Color(0xFF061534), Color(0xFF0A2B6E), Color(0xFF1D4AA8), Color(0xFFF6F1DE), Color(0xFFA9BDE6), Color(0xFFFFC61E), Color(0xFFFF7A59), Color(0xFF5BE39A))
+private val Daylight = Palette(Color(0xFFE9EFFB), Color.White, Color(0xFFC5D5F6), Color(0xFF0A1F4D), Color(0xFF4E5C87), Color(0xFF1D4AA8), Color(0xFFB93A17), Color(0xFF14793F))
+private val LocalPalette = staticCompositionLocalOf { Night }
+
+val Wall @Composable get() = LocalPalette.current.wall
+val BoardBlue @Composable get() = LocalPalette.current.board
+val Frame @Composable get() = LocalPalette.current.frame
+val Paper @Composable get() = LocalPalette.current.paper
+val Muted @Composable get() = LocalPalette.current.muted
+val Hairline @Composable get() = LocalPalette.current.paper.copy(alpha = .18f)
+/** Headings, links and your own name. */
+val Accent @Composable get() = LocalPalette.current.accent
+val Coral @Composable get() = LocalPalette.current.coral
+val Go @Composable get() = LocalPalette.current.go
+// Fills with dark lettering on them, the same in both themes.
 val Signal = Color(0xFFFFC61E)
-val Coral = Color(0xFFFF7A59)
-val Go = Color(0xFF5BE39A)
+val CoralFill = Color(0xFFFF9A80)
+val GoFill = Color(0xFF6FE3A5)
+val Ink = Color(0xFF06173F)
+val AvatarBlue = Color(0xFF1D4AA8)
+val FlapLetter = Color(0xFFF6F1DE)
+
+enum class Appearance(val label: String) { System("Match phone"), Light("Light"), Dark("Dark") }
 
 val Sign = FontFamily(Font(R.font.barlow_condensed_bold, FontWeight.Bold))
 fun sign(size: Int) = TextStyle(fontFamily = Sign, fontWeight = FontWeight.Bold, fontSize = size.sp)
@@ -66,13 +83,17 @@ val LocalDate.long: String get() = format(DateTimeFormatter.ofPattern("EEEE d MM
 val LocalDate.short: String get() = format(DateTimeFormatter.ofPattern("EEE d MMM"))
 
 @Composable
-fun BoardTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = darkColorScheme(primary = Signal, onPrimary = Ink, secondary = Signal, onSecondary = Ink,
-        secondaryContainer = Frame, onSecondaryContainer = Paper, background = Wall, onBackground = Paper, surface = Wall, onSurface = Paper,
-        surfaceVariant = BoardBlue, onSurfaceVariant = Muted, surfaceContainer = BoardBlue, surfaceContainerLow = BoardBlue,
-        surfaceContainerHigh = BoardBlue, surfaceContainerHighest = Frame, outline = Muted, outlineVariant = Hairline, error = Coral, onError = Ink),
-    content = content,
-)
+fun BoardTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val c = if (dark) Night else Daylight
+    val onAccent = if (dark) Ink else Color.White
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    CompositionLocalProvider(LocalPalette provides c) {
+        MaterialTheme(base.copy(primary = c.accent, onPrimary = onAccent, secondary = c.accent, onSecondary = onAccent,
+            secondaryContainer = c.frame, onSecondaryContainer = c.paper, background = c.wall, onBackground = c.paper, surface = c.wall, onSurface = c.paper,
+            surfaceVariant = c.board, onSurfaceVariant = c.muted, surfaceContainer = c.board, surfaceContainerLow = c.board,
+            surfaceContainerHigh = c.board, surfaceContainerHighest = c.frame, outline = c.muted, outlineVariant = c.paper.copy(alpha = .18f), error = c.coral, onError = onAccent), content = content)
+    }
+}
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -85,11 +106,12 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 
 @Composable
 fun Heading(text: String, size: Int = 30, modifier: Modifier = Modifier) =
-    Text(text, modifier.semantics { heading() }, color = Signal, style = sign(size))
+    Text(text, modifier.semantics { heading() }, color = Accent, style = sign(size))
 
 @Composable
-fun SignButton(text: String, modifier: Modifier = Modifier, color: Color = Signal, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
+fun SignButton(text: String, modifier: Modifier = Modifier, tint: Color? = null, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
+    val color = tint ?: if (filled) Signal else Accent
     val sized = modifier.heightIn(min = 48.dp)
     if (filled) Button(onClick, sized, enabled, shape, ButtonDefaults.buttonColors(containerColor = color, contentColor = Ink,
         disabledContainerColor = color.copy(alpha = .5f), disabledContentColor = Ink)) { Text(text, style = sign(20)) }
@@ -132,7 +154,7 @@ private fun FlapTile(letter: Char, width: Dp, index: Int) {
             Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF071A44)))
         }
         val size = with(LocalDensity.current) { (width * 1.12f).toSp() }
-        Text(letter.toString(), color = Paper, fontFamily = Sign, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size, maxLines = 1, softWrap = false)
+        Text(letter.toString(), color = FlapLetter, fontFamily = Sign, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size, maxLines = 1, softWrap = false)
         Box(Modifier.fillMaxWidth().height(1.5.dp).background(Color(0xFF020A1F)))
     }
 }

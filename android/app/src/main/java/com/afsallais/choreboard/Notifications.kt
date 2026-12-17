@@ -28,30 +28,34 @@ import java.time.ZonedDateTime
 object Notifications {
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("alerts", "Trash is full", NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(NotificationChannel("alerts", "Alerts from the household", NotificationManager.IMPORTANCE_HIGH))
         manager.createNotificationChannel(NotificationChannel("reminders", "Duty reminders", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun allowed(context: Context) = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
-    fun show(context: Context, channel: String, id: String, title: String, text: String) {
+    fun show(context: Context, channel: String, id: String, title: String, text: String, due: LocalDate? = null, kitchen: Boolean = false, page: String? = null) {
         if (!allowed(context)) return
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(context, if (page == null) 0 else 2, Intent(context, MainActivity::class.java).putExtra("page", page), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_bin).setColor(context.getColor(R.color.signal))
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(if (channel == "alerts") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(open).setAutoCancel(true).build()
+            .setContentIntent(open).setAutoCancel(true)
+            .apply { if (due != null) addAction(MarkDoneReceiver.action(context, id, due, kitchen)) }.build()
         try { context.getSystemService(NotificationManager::class.java).notify(id, 1, notification) } catch (e: SecurityException) { /* just switched off */ }
     }
 }
 
-/** Receives "trash is full" alerts. Android shows them itself while the app is closed; this covers the app being open. */
+/** Receives alerts from the household as plain data and draws them here, so they can have a button. */
 class AlertService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
-        val note = message.notification ?: return
-        Notifications.show(this, "alerts", message.data["eventId"] ?: "alert", note.title ?: "Trash is full", note.body.orEmpty())
+        val data = message.data
+        val title = data["title"] ?: message.notification?.title ?: return
+        val trash = data["type"] == "trash_full"
+        Notifications.show(this, "alerts", data["eventId"] ?: "alert", title, data["body"] ?: message.notification?.body.orEmpty(),
+            due = if (trash) parseDay(data["dueDate"]) else null, page = if (data["type"] == "cost_reminder") "costs" else null)
     }
     // A changed token is picked up by AppModel, which asks for the current one whenever the app opens.
 }
@@ -59,7 +63,8 @@ class AlertService : FirebaseMessagingService() {
 /** Reminders for your own duty days, planned ahead each time the board changes. WorkManager keeps them across restarts. */
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        Notifications.show(applicationContext, "reminders", id.toString(), inputData.getString("title").orEmpty(), inputData.getString("text").orEmpty())
+        Notifications.show(applicationContext, "reminders", id.toString(), inputData.getString("title").orEmpty(), inputData.getString("text").orEmpty(),
+            parseDay(inputData.getString("due")), inputData.getBoolean("kitchen", false))
         return Result.success()
     }
 
@@ -74,7 +79,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             listOfNotNull(
                 Triple(due, "Trash is due today", "It's your week. Take it out, then mark it done.")
                     .takeIf { board.trashPerson(due)?.id == me && due !in board.trashDone },
-                board.config.kitchenTurn(due)?.takeIf { it.due == due && me in it.group.members && due !in board.kitchenDone }
+                board.config.kitchenTurn(due)?.takeIf { it.due == due && me in it.group.members && due !in board.kitchenDone && !board.isAway(me, due) }
                     ?.let { Triple(due, "Kitchen cleaning is due today", "${it.group.name} is on duty.") })
         }
 
@@ -86,7 +91,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 val wait = Duration.between(now, due.atTime(time).atZone(ZoneId.systemDefault()))
                 if (wait.isNegative) continue
                 manager.enqueueUniqueWork("$TAG-$due-$title", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<ReminderWorker>()
-                    .setInitialDelay(wait).addTag(TAG).setInputData(workDataOf("title" to title, "text" to text)).build())
+                    .setInitialDelay(wait).addTag(TAG).setInputData(workDataOf("title" to title, "text" to text, "due" to due.toString(), "kitchen" to title.startsWith("Kitchen"))).build())
             }
         }
     }

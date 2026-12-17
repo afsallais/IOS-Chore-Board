@@ -15,13 +15,15 @@ import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.UUID
 
-class AppModel(app: Application, private val backend: BoardBackend, /** False without google-services.json. */ val pushAvailable: Boolean) : AndroidViewModel(app) {
+class AppModel(app: Application, private val backend: BoardBackend, /** False without google-services.json. */ val pushAvailable: Boolean, private val demo: Boolean = false) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("app", Context.MODE_PRIVATE)
 
     var board by mutableStateOf<BoardState?>(null); private set
@@ -45,6 +47,22 @@ class AppModel(app: Application, private val backend: BoardBackend, /** False wi
     private var pushAsked by mutableStateOf(prefs.getBoolean("pushAsked", false))
     val askAboutPush get() = pushAvailable && !pushOn && !pushAsked
 
+    var appearance by mutableStateOf(runCatching { Appearance.valueOf(prefs.getString("appearance", null)!!) }.getOrDefault(Appearance.System)); private set
+    fun choose(look: Appearance) { appearance = look; prefs.edit { putString("appearance", look.name) } }
+
+    var shopping by mutableStateOf<List<ShoppingItem>?>(null); private set
+    var expenses by mutableStateOf<List<Expense>?>(null); private set
+    /** Why shopping or costs couldn't be loaded. */
+    var sharedProblem by mutableStateOf<String?>(null); private set
+    var remindedToday by mutableStateOf(emptySet<String>()); private set
+    class Undo(val text: String, val action: () -> Unit)
+    var undo by mutableStateOf<Undo?>(null)
+
+    var update by mutableStateOf<Updater.Release?>(null); private set
+    /** Null when nothing is downloading. */
+    var updateProgress by mutableStateOf<Float?>(null); private set
+    var updateNote by mutableStateOf<String?>(null); private set
+
     private var workJob: Job? = null
     private var planned: Any? = null
 
@@ -56,6 +74,7 @@ class AppModel(app: Application, private val backend: BoardBackend, /** False wi
                         board = fresh
                         syncProblem = null
                         today = LocalDate.now()
+                        if (!demo && fresh.live) ChoreWidget.draw(getApplication(), fresh, today)
                         planReminders()
                         registerForPush()
                     }
@@ -92,7 +111,7 @@ class AppModel(app: Application, private val backend: BoardBackend, /** False wi
         e is BoardProblem -> e.message!!
         e.cause is BoardProblem -> e.cause!!.message!!
         e is FirebaseNetworkException || e is FirebaseFirestoreException && e.code in setOf(Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED) -> "You're offline. Try again when you have a connection."
-        e is FirebaseFirestoreException && e.code == Code.PERMISSION_DENIED -> "Firebase refused access."
+        e is FirebaseFirestoreException && e.code == Code.PERMISSION_DENIED -> "Firebase refused access. This feature needs a new rule there; see docs/FIREBASE-RULES.md in the app's GitHub repository."
         else -> e.localizedMessage ?: "Something went wrong."
     }
 
@@ -126,6 +145,83 @@ class AppModel(app: Application, private val backend: BoardBackend, /** False wi
     fun save(draft: HouseConfig, after: () -> Unit) {
         val current = board ?: return
         change("settings", after) { backend.save(SettingsPlan.check(draft, current, today)) }
+    }
+
+    // Shopping and costs. Collected only while they're on screen.
+
+    suspend fun watchShopping() = watch(backend.shopping()) { shopping = it }
+    suspend fun watchExpenses() = watch(backend.expenses()) { expenses = it }
+    private suspend fun <T> watch(source: Flow<T>, show: (T) -> Unit) {
+        while (true) {
+            try { source.collect { show(it); sharedProblem = null } }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { sharedProblem = explain(e) }
+            delay(10_000)
+        }
+    }
+
+    private fun newId() = UUID.randomUUID().toString()
+    fun saveShopping(items: List<ShoppingItem>) = change("shop-${items.firstOrNull()?.id}") { backend.saveShopping(items) }
+    fun addShopping(name: String) = saveShopping(listOf(ShoppingItem(newId(), name, addedBy = me ?: -1)))
+    fun removeShopping(items: List<ShoppingItem>) {
+        if (items.isNotEmpty()) change("shop-remove", { undo = Undo(if (items.size == 1) "Removed ${items[0].name}" else "Removed ${items.size} items") { saveShopping(items) } }) { backend.removeShopping(items) }
+    }
+
+    fun newExpense() = Expense(newId(), "", 0, me ?: 0, config.people.map { it.id }, today)
+    fun saveExpense(expense: Expense, after: () -> Unit = {}) = change("cost", after) { backend.saveExpense(expense) }
+    fun removeExpense(e: Expense) = change("cost", { undo = Undo(if (e.isPayment) "Removed the payment" else "Removed ${e.title}") { saveExpense(e) } }) { backend.removeExpense(e) }
+    fun settle(debt: Debt) = saveExpense(Expense(newId(), "Payment", debt.cents, debt.from, listOf(debt.to), today, isPayment = true))
+
+    private fun key(debt: Debt) = "${debt.from}-${debt.to} $today"
+    fun wasReminded(debt: Debt) = key(debt) in remindedToday
+    fun remind(debts: List<Debt>) = change("remind") {
+        val already = debts.filter { debt -> (!backend.remind(debt, config, today)).also { remindedToday = remindedToday + key(debt) } }
+        if (already.isNotEmpty()) problem = already.joinToString(" and ") { config.nameOf(it.from) } + " already got a reminder today."
+    }
+
+    // Away
+
+    /** Null unless someone in the group is away on the day the cleaning is due. */
+    fun awayNote(turn: KitchenTurn): String? {
+        val away = turn.group.members.filter { board?.isAway(it, turn.due) == true }.ifEmpty { return null }
+        val note = away.joinToString(" and ") { config.nameOf(it) } + if (away.size == 1) " is away" else " are away"
+        return if (away.size == turn.group.members.size) "$note. Ask someone to cover." else note
+    }
+    fun newAbsence(person: Int, from: LocalDate, to: LocalDate) = Absence(newId(), person, from, to)
+    fun saveAbsence(absence: Absence, after: () -> Unit) = change("away", after) { backend.saveAbsence(absence, config) }
+    fun cancelAbsence(absence: Absence) = change("away") { backend.cancelAbsence(absence, config) }
+
+    // Updates
+
+    /** Looks at most every six hours by itself; the button in Settings always looks. */
+    fun checkForUpdate(asked: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!asked && (demo || BuildConfig.DEBUG || now - prefs.getLong("updateChecked", 0) < 6 * 3_600_000L)) return
+        viewModelScope.launch {
+            if (asked) updateNote = "Checking…"
+            try {
+                update = Updater.check(BuildConfig.VERSION_CODE)
+                prefs.edit { putLong("updateChecked", if (update == null) now else 0) }
+                updateNote = if (update == null && asked) "You have the latest version." else null
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { updateNote = if (asked) "Couldn't check for updates. Try again later." else null }
+        }
+    }
+
+    fun installUpdate() {
+        val release = update ?: return
+        val context = getApplication<Application>()
+        if (!Updater.allowed(context)) {
+            updateNote = "Allow Chore Board to install updates, then come back and tap Update again."
+            Updater.askToAllow(context)
+            return
+        }
+        if (updateProgress != null) return
+        updateProgress = 0f
+        updateNote = null
+        viewModelScope.launch {
+            try { Updater.install(context, Updater.download(context, release) { updateProgress = it }) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { updateNote = e.localizedMessage ?: "The download failed. Try again." }
+            finally { updateProgress = null }
+        }
     }
 
     // Reminders
@@ -166,7 +262,7 @@ class AppModel(app: Application, private val backend: BoardBackend, /** False wi
         if (!pushOn || !pushAvailable) return
         try {
             val token = FirebaseMessaging.getInstance().token.await()
-            val registration = "$token|${person.id}|${person.name}"
+            val registration = "2|$token|${person.id}|${person.name}"     // 2: registers as able to draw its own alerts
             if (prefs.getString("pushRegistration", null) == registration) { pushRegistered = true; return }
             val old = prefs.getString("pushToken", null)
             backend.registerDevice(token, person)

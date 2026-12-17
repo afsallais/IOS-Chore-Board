@@ -1,12 +1,18 @@
 package com.afsallais.choreboard
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -45,14 +51,35 @@ class MainActivity : ComponentActivity() {
                     if (intent.hasExtra("me")) putInt("me", intent.getIntExtra("me", 0))
                 }
                 val backend = if (demo) DemoBackend() else FirebaseBackend(FirebaseFirestore.getInstance(), FirebaseAuth.getInstance())
-                return AppModel(application, backend, !demo && (application as ChoreBoardApp).pushAvailable) as T
+                return AppModel(application, backend, !demo && (application as ChoreBoardApp).pushAvailable, demo) as T
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
-        setContent { BoardTheme { Root(model, if (demo) intent.getIntExtra("tab", 0) else 0) } }
+        show(intent)
+        setContent {
+            val dark = when (model.appearance) { Appearance.System -> isSystemInDarkTheme(); Appearance.Light -> false; Appearance.Dark -> true }
+            LaunchedEffect(dark) {
+                val bars = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+                enableEdgeToEdge(bars, bars)
+            }
+            BoardTheme(dark) { Root(model, page, { page = null }) }
+        }
     }
+
+    override fun onResume() {
+        super.onResume()
+        model.checkForUpdate(asked = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        show(intent)
+    }
+
+    /** A screen to open: set by notifications, and by the screenshot script in demo builds. */
+    private var page by mutableStateOf<String?>(null)
+    private fun show(intent: Intent) { page = intent.getStringExtra("page") ?: page }
 }

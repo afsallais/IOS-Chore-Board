@@ -108,11 +108,59 @@ class BackendTest {
         until { it.overrides.isEmpty() && it.kitchenDone.isEmpty() }
     }
 
+    @Test fun shoppingCostsAndReminders() = test {
+        val paper = ShoppingItem("p", "Toilet paper", addedBy = 0, createdAt = 100)
+        val soap = ShoppingItem("s", "Dish soap", addedBy = 4, createdAt = 200)
+        backend.saveShopping(listOf(soap, paper))
+        assertEquals(listOf(paper, soap), backend.shopping().first { it.size == 2 })
+        backend.removeShopping(listOf(paper, soap))
+        backend.shopping().first { it.isEmpty() }
+        backend.saveShopping(listOf(soap.copy(bought = true)))
+        assertEquals(listOf(soap.copy(bought = true)), backend.shopping().first { it.isNotEmpty() })
+
+        val config = HouseConfig(listOf(anna, ben), 5)
+        val expense = Expense("e", "Bin bags", 501, 0, listOf(0, 4), today, createdAt = 100)
+        backend.saveExpense(expense)
+        val saved = backend.expenses().first { it.isNotEmpty() }
+        assertEquals(listOf(expense), saved)
+        val debt = Debt.settling(saved).single()
+        assertEquals(Debt(4, 0, 250), debt)
+        assertTrue(backend.remind(debt, config, today))
+        assertFalse(backend.remind(debt, config, today))
+        val nudge = doc("nudges/cost_4_0_2026-12-16")!!
+        assertEquals(listOf("cost_reminder", "pending", "Anna", 4L, 250L), listOf("type", "status", "fromName", "toIndex", "cents").map { nudge[it] })
+        backend.removeExpense(expense)
+        backend.expenses().first { it.isEmpty() }
+    }
+
+    @Test fun awaySwapsWeeksAndTheNotificationButtonWorks() = test {
+        val config = HouseConfig(listOf(anna, ben), 5).withPairs()
+        backend.save(SettingsPlan.check(config, BoardState(), today))
+        val start = until { it.config.people.size == 2 }
+        val me = start.trashPerson(today)!!
+        val other = config.people.first { it != me }
+        val (absence, _) = start.planning(Absence("a", me.id, today, due), today)
+        backend.saveAbsence(absence, config)
+        val swapped = until { it.absences.isNotEmpty() && it.overrides.size == 2 }
+        assertEquals(listOf(absence), swapped.absences)
+        assertEquals(listOf(other, me), listOf(due, due.plusWeeks(1)).map(swapped::trashPerson))
+        assertEquals(listOf(other, me), backend.week(today).let { w -> listOf(due, due.plusWeeks(1)).map(w::trashPerson) })
+        backend.cancelAbsence(absence, config)
+        until { it.absences.isEmpty() && it.overrides.isEmpty() }
+
+        MarkDoneWorker.markDone(backend, due, kitchen = false)
+        MarkDoneWorker.markDone(backend, due, kitchen = false)
+        MarkDoneWorker.markDone(backend, config.kitchenTurn(today)!!.due, kitchen = true)
+        val done = until { due in it.trashDone && it.kitchenDone.isNotEmpty() }
+        assertEquals(10, done.scores[me.id]?.points)
+    }
+
     @Test fun deviceFollowsThePersonUsingIt() = test {
         val token = "abc_DEF-1:APA91b_x-Y"
         backend.registerDevice(token, anna)
         backend.registerDevice(token, ben)
         assertEquals(4, doc("devices/$token")!!.int("personIndex"))
+        assertEquals(true, doc("devices/$token")!!["dataOnly"])
         backend.unregisterDevice(token)
         assertNull(doc("devices/$token"))
     }
