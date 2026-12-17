@@ -2,7 +2,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main, ios-app]
+    branches: [main, ios-features]
     paths-ignore: ["**.md", "docs/**", "android/**", ".github/workflows/android-build.yml"]
   workflow_dispatch:
 
@@ -36,6 +36,7 @@ jobs:
   ipa:
     # One job on purpose: GitHub often has too few free Macs to start two.
     name: Build the iPhone app
+    permissions: { contents: write }
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -56,7 +57,7 @@ jobs:
         with: { name: ChoreBoard-ipa, path: ChoreBoard.ipa, if-no-files-found: error }
       - name: Check that the Firebase key accepts requests from outside the website
         run: |
-          key=$(grep -o 'AIza[A-Za-z0-9_-]*' App/ChoreBoardApp.swift)
+          key=$(grep -o 'AIza[A-Za-z0-9_-]*' Shared/Theme.swift)
           curl -sS -o /dev/null -w 'HTTP %{http_code}\n' --fail-with-body "https://identitytoolkit.googleapis.com/v1/projects?key=$key"
       - name: Build for the simulator
         run: |
@@ -80,13 +81,23 @@ jobs:
             sleep 8
             xcrun simctl io "$id" screenshot "shots/$name.png"
           }
-          shot warmup -tab 0
-          shot 0-who-are-you -tab 0
-          shot 1-board -me 0 -tab 0
-          shot 2-schedule -me 0 -tab 1
-          shot 3-points -me 0 -tab 2
-          shot 4-settings -me 0 -tab 3
-          shot 5-household -me 0 -tab 4
+          look() { xcrun simctl ui "$id" appearance "$1"; }
+          look dark
+          shot warmup
+          shot 0-who-are-you
+          shot 1-board -me 0
+          shot 2-schedule -me 0 -tab schedule
+          shot 3-points -me 0 -tab points
+          shot 4-settings -me 0 -tab settings
+          shot 5-household -me 0 -screen household
+          shot 6-shopping -me 0 -tab shared
+          shot 7-costs -me 0 -tab shared -page costs
+          shot 8-away -me 1 -screen away
+          shot 9-widget -me 0 -screen widget
+          look light
+          for x in "1-board" "2-schedule -tab schedule" "3-points -tab points" "6-shopping -tab shared" "7-costs -tab shared -page costs" "9-widget -screen widget"; do
+            set -- $x; name=$1; shift; shot "light-$name" -me 0 "$@"
+          done
           rm shots/warmup.png
       - uses: actions/upload-artifact@v4
         with: { name: screenshots, path: shots }
@@ -95,3 +106,10 @@ jobs:
           xcrun simctl uninstall "$PHONE" com.afsallais.choreboard
           xcodebuild test -project ChoreBoard.xcodeproj -scheme ChoreBoard -destination "id=$PHONE" \
             -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO ARCHS=arm64
+      - name: Commit screenshots
+        if: always()
+        run: |
+          for f in shots/*.png; do sips -Z 1400 "$f" --out "docs/screenshots/$(basename "$f")" >/dev/null; done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots && git commit -qm "Update screenshots" && git push

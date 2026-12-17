@@ -34,7 +34,7 @@ struct BoardView: View {
     }
 }
 
-private struct Panel<Content: View>: View {
+struct Panel<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 14) { content }
@@ -63,7 +63,7 @@ private struct PanelTitle: View {
     let detail: String
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.sign(30, relativeTo: .title)).foregroundStyle(Color.signal).accessibilityAddTraits(.isHeader)
+            Text(title).font(.sign(30, relativeTo: .title)).foregroundStyle(Color.accent).accessibilityAddTraits(.isHeader)
             Spacer()
             Text(detail).font(.subheadline).foregroundStyle(Color.muted)
         }
@@ -76,8 +76,8 @@ private struct DueLine: View {
         HStack {
             Text(due.long).font(.headline).foregroundStyle(Color.paper)
             Spacer()
-            if done { Tag(text: "✓ Done", color: .go) }
-            else if due - today <= 0 { Tag(text: "Due today", color: .coral) }
+            if done { Tag(text: "✓ Done", color: .goFill) }
+            else if due - today <= 0 { Tag(text: "Due today", color: .coralFill) }
             else { Tag(text: due - today == 1 ? "Due tomorrow" : "Due in \(due - today) days") }
         }
     }
@@ -162,6 +162,7 @@ private struct KitchenPanel: View {
             Panel {
                 PanelTitle(title: "Kitchen", detail: turn.group.name)
                 FlapNames(names: turn.group.members.map(model.config.name(of:)))
+                if let note = model.awayNote(turn) { Label(note, systemImage: "airplane").font(.subheadline).foregroundStyle(Color.muted) }
                 DueLine(due: turn.due, today: model.today, done: done)
                 DoneButton(done: done, busy: model.busy.contains("kitchen-\(turn.due)")) {
                     Task { await model.setKitchenDone(!done, turn: turn) }

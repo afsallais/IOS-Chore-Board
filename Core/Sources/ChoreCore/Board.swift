@@ -148,6 +148,7 @@ public struct BoardState: Hashable, Codable, Sendable {
     public var scores: [Int: Score] = [:]
     /// The pending "trash is full" alert for the current week, if any.
     public var pendingAlertID: String?
+    public var absences: [Absence] = []
 
     public init() {}
 

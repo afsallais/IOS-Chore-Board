@@ -1,32 +1,6 @@
 import SwiftUI
 import ChoreCore
 
-// The web board's colours: enamel-blue station sign, yellow lettering.
-extension Color {
-    static let wall = Color(red: 0.024, green: 0.082, blue: 0.204)
-    static let board = Color(red: 0.039, green: 0.169, blue: 0.431)
-    static let frame = Color(red: 0.114, green: 0.290, blue: 0.659)
-    static let cell = Color(red: 0.027, green: 0.118, blue: 0.302)
-    static let ink = Color(red: 0.024, green: 0.090, blue: 0.247)
-    static let paper = Color(red: 0.965, green: 0.945, blue: 0.871)
-    static let muted = Color(red: 0.663, green: 0.741, blue: 0.902)
-    static let hairline = Color.paper.opacity(0.18)
-    static let signal = Color(red: 1.0, green: 0.776, blue: 0.118)
-    static let coral = Color(red: 1.0, green: 0.478, blue: 0.349)
-    static let go = Color(red: 0.357, green: 0.890, blue: 0.604)
-}
-
-extension Font {
-    static func sign(_ size: CGFloat, relativeTo style: Font.TextStyle = .title2) -> Font {
-        .custom("BarlowCondensed-Bold", size: size, relativeTo: style)
-    }
-}
-
-extension Day {
-    var long: String { date.formatted(.dateTime.weekday(.wide).day().month(.wide)) }
-    var short: String { date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
-}
-
 /// Filled for the main action, outlined for the rest.
 struct SignButton: ButtonStyle {
     var color = Color.signal
@@ -94,7 +68,7 @@ private struct FlapTile: View {
     var body: some View {
         Text(String(letter))
             .font(.custom("BarlowCondensed-Bold", fixedSize: width * 1.12))
-            .foregroundStyle(Color.paper)
+            .foregroundStyle(Color.flapLetter)
             .frame(width: width, height: width * 1.36)
             .background {
                 VStack(spacing: 0) { Color(red: 0.063, green: 0.188, blue: 0.416); Color(red: 0.027, green: 0.102, blue: 0.267) }
@@ -118,7 +92,7 @@ struct SyncBadge: View {
         .accessibilityElement(children: .combine)
     }
     private var color: Color {
-        switch model.sync { case .connecting: .signal; case .live: .go; case .failed: .coral }
+        switch model.sync { case .connecting: .accent; case .live: .go; case .failed: .coral }
     }
     private var text: String {
         switch model.sync {

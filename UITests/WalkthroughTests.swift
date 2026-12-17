@@ -20,6 +20,47 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 5))
         tap(app.buttons["Close"])
 
+        // Away dates show the swap before saving, and can be cancelled.
+        tap(app.navigationBars.buttons["Away"])
+        XCTAssertTrue(app.staticTexts["Tom"].firstMatch.waitForExistence(timeout: 5))
+        let save = app.buttons["Save dates"]
+        for _ in 0..<5 where !save.isHittable { app.swipeUp() }
+        tap(save)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+
+        // Shopping: add, remove, undo, edit, tick off.
+        tap(app.tabBars.buttons["Shared"])
+        let item = app.textFields["Add an item"]
+        tap(item)
+        item.typeText("Coffee\n")
+        XCTAssertTrue(app.buttons["Coffee"].waitForExistence(timeout: 5))
+        app.buttons["Coffee"].swipeLeft()
+        tap(app.buttons["Remove"])
+        XCTAssertTrue(app.buttons["Coffee"].waitForNonExistence(timeout: 5))
+        tap(app.buttons["Undo"])
+        tap(app.buttons["Coffee"])
+        let edit = app.alerts["Edit item"].textFields.firstMatch
+        tap(edit)
+        edit.typeText(" beans")
+        tap(app.alerts.buttons["Save"])
+        tap(app.buttons["Mark Coffee beans as bought"])
+        XCTAssertTrue(app.buttons["Coffee beans, bought"].waitForExistence(timeout: 5))
+
+        // Costs: add one, remind someone once, mark a debt as paid.
+        tap(app.segmentedControls.buttons["Costs"])
+        tap(app.buttons["Add a cost"])
+        tap(app.textFields["What was it for?"])
+        app.textFields["What was it for?"].typeText("Taxi")
+        tap(app.textFields["Amount"])
+        app.textFields["Amount"].typeText("30.00")
+        tap(app.buttons["Save"])
+        XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 5))
+        tap(app.buttons["Remind"].firstMatch)
+        XCTAssertTrue(app.buttons["Reminded"].firstMatch.waitForExistence(timeout: 5))
+        tap(app.buttons["Mark as paid"].firstMatch)
+        tap(app.alerts.buttons["Mark as paid"])
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+
         tap(app.tabBars.buttons["Points"])
         tap(app.buttons["Add extra work (+5)"])
         tap(app.buttons["Cleaned sofa"])

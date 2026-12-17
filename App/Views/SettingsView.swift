@@ -18,6 +18,7 @@ struct WhoAreYouView: View {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var remindersBlocked = false
+    @AppStorage("appearance") private var appearance = Appearance.system
 
     var body: some View {
         @Bindable var model = model
@@ -33,13 +34,13 @@ struct SettingsView: View {
                     .listRowBackground(Color.board)
                 }
                 Section {
-                    Toggle("Trash is full alerts", isOn: Binding(get: { model.push.isOn }, set: { on in Task { await model.setPush(on) } }))
+                    Toggle("Alerts from the household", isOn: Binding(get: { model.push.isOn }, set: { on in Task { await model.setPush(on) } }))
                         .disabled(!model.push.isAvailable)
                 } header: { Text("Notifications") } footer: {
                     if !model.push.isAvailable { Text(Push.needsTestFlight) }
                     else if let problem = model.push.problem { Text(problem).foregroundStyle(Color.coral) }
-                    else if model.push.isOn { Text(model.push.isRegistered ? "On. You'll be told when someone reports it and it's your week." : "Connecting…") }
-                    else { Text("Get told when someone reports it and it's your week.") }
+                    else if model.push.isOn { Text(model.push.isRegistered ? "On. You'll be told when the trash is full in your week, or when someone reminds you about shared costs." : "Connecting…") }
+                    else { Text("Get told when the trash is full in your week, or when someone reminds you about shared costs.") }
                 }
                 .listRowBackground(Color.board)
                 Section {
@@ -50,7 +51,11 @@ struct SettingsView: View {
                     }))
                     if model.reminders.isOn { DatePicker("At", selection: reminderTime, displayedComponents: .hourAndMinute) }
                 } footer: {
-                    Text("Reminders follow the rotation as of the last time you opened the app.")
+                    Text("Reminders follow the rotation as of the last time you opened the app. Hold one down to mark the duty done from there.")
+                }
+                .listRowBackground(Color.board)
+                Section {
+                    Picker("Theme", selection: $appearance) { ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue) } }
                 }
                 .listRowBackground(Color.board)
                 if model.board != nil {
