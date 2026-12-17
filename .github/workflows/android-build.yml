@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [main, android-update]
+    branches: [main]
     paths: ["android/**", "!android/**.md", "emulator/**", "Core/Tests/ChoreCoreTests/Fixtures/**", ".github/workflows/android-build.yml"]
   workflow_dispatch:
 
@@ -84,7 +84,6 @@ jobs:
 
   phone:
     name: Try it on an Android emulator
-    permissions: { contents: write }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -113,10 +112,3 @@ jobs:
           path: |
             android/shots
             android/app/build/reports/androidTests
-      - name: Commit screenshots
-        if: always()
-        run: |
-          mkdir -p docs/screenshots/android && cp android/shots/*.png docs/screenshots/android/
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots && git commit -qm "Update Android screenshots" && git push
