@@ -34,6 +34,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -164,35 +167,39 @@ private fun BoardScreen(model: AppModel) {
 }
 
 @Composable
-private fun PanelTitle(title: String, detail: String) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Bottom) {
-    Heading(title); Text(detail, color = Muted, style = MaterialTheme.typography.bodyMedium)
+private fun PanelTitle(title: String, mine: Boolean) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Bottom) {
+    Heading(title); if (mine) Text("Your turn", color = Muted, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
-private fun DueLine(due: LocalDate, today: LocalDate, done: Boolean) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-    Text(due.long, Modifier.weight(1f), color = Paper, fontWeight = FontWeight.Bold)
+private fun DueLine(due: LocalDate, today: LocalDate) {
     val days = daysBetween(today, due)
-    when {
-        done -> Tag("✓ Done", GoFill)
-        days <= 0 -> Tag("Due today", CoralFill)
-        days == 1 -> Tag("Due tomorrow")
-        else -> Tag("Due in $days days")
-    }
+    Text(when {
+        days <= 0 -> "Due today"
+        days == 1 -> "Due tomorrow"
+        else -> "Due ${if (days < 7) due.format(DateTimeFormatter.ofPattern("EEEE")) else due.short}, in $days days"
+    }, color = if (days <= 0) Coral else Paper, fontWeight = FontWeight.Bold)
 }
 
 @Composable
-private fun UpNext(turns: List<Pair<String, LocalDate>>) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    HorizontalDivider(color = Hairline)
-    turns.forEach { (who, due) ->
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(who, Modifier.weight(1f), color = Paper, style = sign(20)); Text(due.short, color = Muted, style = MaterialTheme.typography.bodyMedium)
+private fun NextLine(text: String) = Text(text, color = Muted, style = MaterialTheme.typography.bodyMedium)
+
+@Composable
+private fun DoneButton(busy: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) =
+    SignButton(if (busy) "Saving…" else "Mark as done", modifier, enabled = !busy, onClick = onClick)
+
+/** A finished duty needs no more than this. */
+@Composable
+private fun DoneRow(title: String, who: String, next: String?, busy: Boolean, undo: () -> Unit) =
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Icon(Icons.Default.CheckCircle, null, Modifier.size(32.dp), Go)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+            Heading(title, 24)
+            Text("Done by $who", color = Paper, fontWeight = FontWeight.Bold)
+            next?.let { NextLine(it) }
         }
+        TextButton(undo, Modifier.semantics { contentDescription = "Undo $title" }, enabled = !busy) { Text(if (busy) "Saving…" else "Undo", color = Muted) }
     }
-}
-
-@Composable
-private fun DoneButton(done: Boolean, busy: Boolean, onClick: () -> Unit) =
-    SignButton(if (busy) "Saving…" else if (done) "Undo" else "Mark as done", Modifier.fillMaxWidth(), if (done) Muted else null, !done, !busy, onClick)
 
 @Composable
 private fun TrashPanel(model: AppModel) {
@@ -200,18 +207,28 @@ private fun TrashPanel(model: AppModel) {
     val due = model.today.dueSunday
     val done = due in board.trashDone
     val who = board.trashPerson(due)
-    val alertBusy = "alert" in model.busy
+    val busy = "trash-$due" in model.busy
+    val alerted = due in board.pendingAlerts
+    val next = "Next: ${board.trashPerson(due.plusWeeks(1))?.name ?: "—"}, ${due.plusWeeks(1).short}"
     var confirm by remember { mutableStateOf(false) }
     Panel {
-        PanelTitle("Trash", if (who?.id == model.me) "Your week" else "This week")
-        FlapNames(listOf(who?.name ?: "—"))
-        DueLine(due, model.today, done)
-        DoneButton(done, "trash-$due" in model.busy) { model.setTrashDone(!done, due) }
-        if (due in board.pendingAlerts) {
-            Text("${who?.name} has been told the trash is full.", color = Coral)
-            SignButton("Cancel the alert", Modifier.fillMaxWidth(), Coral, filled = false, enabled = !alertBusy) { model.cancelAlert() }
-        } else if (!done) SignButton("Trash is full", Modifier.fillMaxWidth(), Coral, filled = false, enabled = !alertBusy) { confirm = true }
-        UpNext((1L..3L).map { (board.trashPerson(due.plusWeeks(it))?.name ?: "—") to due.plusWeeks(it) })
+        if (done) DoneRow("Trash", who?.name ?: "—", next, busy) { model.setTrashDone(false, due) }
+        else {
+            PanelTitle("Trash", who != null && who.id == model.me)
+            FlapNames(listOf(who?.name ?: "—"))
+            DueLine(due, model.today)
+        }
+        if (alerted) Text("${who?.name} has been told the trash is full.", color = Coral)
+        val alert = @Composable { modifier: Modifier ->
+            SignButton(if (alerted) "Cancel the alert" else "Trash is full", modifier, Coral, filled = false, enabled = "alert" !in model.busy) { if (alerted) model.cancelAlert() else confirm = true }
+        }
+        when {
+            done -> if (alerted) alert(Modifier.fillMaxWidth())
+            // Large text needs the whole width for each button.
+            LocalDensity.current.fontScale > 1.3f -> { DoneButton(busy) { model.setTrashDone(true, due) }; alert(Modifier.fillMaxWidth()) }
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DoneButton(busy, Modifier.weight(1f)) { model.setTrashDone(true, due) }; alert(Modifier.weight(1f)) }
+        }
+        if (!done) NextLine(next)
     }
     if (confirm) AlertDialog({ confirm = false }, { TextButton({ confirm = false; model.sendAlert() }) { Text("Send alert") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } }, title = { Text("Alert ${who?.name}?") },
@@ -223,14 +240,19 @@ private fun KitchenPanel(model: AppModel) {
     val board = model.board ?: return
     val turn = board.config.kitchenTurn(model.today)
     if (turn == null) { Panel { Heading("Kitchen"); Text("No kitchen groups yet. Add them under Settings.", color = Muted) }; return }
-    val done = turn.due in board.kitchenDone
+    val busy = "kitchen-${turn.due}" in model.busy
+    val names = board.config.names(turn.group)
+    val next = board.config.kitchenTurn(turn.index + 1)?.let { "Next: ${board.config.names(it.group)}, ${it.due.short}" }
     Panel {
-        PanelTitle("Kitchen", turn.group.name)
-        FlapNames(turn.group.members.map(board.config::nameOf))
-        model.awayNote(turn)?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
-        DueLine(turn.due, model.today, done)
-        DoneButton(done, "kitchen-${turn.due}" in model.busy) { model.setKitchenDone(!done, turn) }
-        UpNext((1..3).mapNotNull { board.config.kitchenTurn(turn.index + it) }.map { board.config.names(it.group) to it.due })
+        if (turn.due in board.kitchenDone) DoneRow("Kitchen", names, next, busy) { model.setKitchenDone(false, turn) }
+        else {
+            PanelTitle("Kitchen", model.me in turn.group.members)
+            Text(names, color = Paper, style = sign(28))
+            model.awayNote(turn)?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
+            DueLine(turn.due, model.today)
+            DoneButton(busy) { model.setKitchenDone(true, turn) }
+            next?.let { NextLine(it) }
+        }
     }
 }
 

@@ -19,6 +19,7 @@ look yes
 shot warmup
 shot 0-who-are-you
 shot 1-board --ei me 0
+shot 1-board-done --ei me 0 --ez done true
 shot 2-schedule --ei me 0 --es page schedule
 shot 3-points --ei me 0 --es page points
 shot 4-settings --ei me 0 --es page settings

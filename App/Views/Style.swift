@@ -19,19 +19,6 @@ struct SignButton: ButtonStyle {
     }
 }
 
-struct Tag: View {
-    let text: String
-    var color = Color.signal
-    var body: some View {
-        Text(text)
-            .font(.sign(19, relativeTo: .body))
-            .foregroundStyle(Color.ink)
-            .padding(.horizontal, 10).padding(.vertical, 3)
-            .background(color, in: .rect(cornerRadius: 5))
-            .fixedSize()
-    }
-}
-
 /// Names spelled out in split-flap tiles, one name per line, as large as the width allows.
 struct FlapNames: View {
     let names: [String]

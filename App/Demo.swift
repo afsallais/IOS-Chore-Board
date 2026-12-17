@@ -17,8 +17,9 @@ actor DemoBackend: BoardBackend {
         state.config.trashStart = due - 70
         state.config.kitchenStartDate = due - 70
         state.config.makePairs()
-        state.trashDone = Set((1...9).filter { $0 != 1 }.map { due - $0 * 7 })
-        state.kitchenDone = Set((0...9).map { due - $0 * 7 })
+        let first = UserDefaults.standard.bool(forKey: "done") ? 0 : 1      // whether this week is finished already
+        state.trashDone = Set((first...9).filter { $0 != 1 }.map { due - $0 * 7 })
+        state.kitchenDone = Set((first...9).map { due - $0 * 7 })
         state.overrides = [due + 14: 4]
         state.scores = [
             0: Score(points: 115, dutiesCompleted: 8, extraDuties: 7), 1: Score(points: 60, dutiesCompleted: 5, extraDuties: 2),

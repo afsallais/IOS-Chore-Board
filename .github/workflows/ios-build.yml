@@ -85,6 +85,7 @@ jobs:
           shot warmup
           shot 0-who-are-you
           shot 1-board -me 0
+          shot 1-board-done -me 0 -done YES
           shot 2-schedule -me 0 -tab schedule
           shot 3-points -me 0 -tab points
           shot 4-settings -me 0 -tab settings

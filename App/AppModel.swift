@@ -67,7 +67,7 @@ final class AppModel {
         return config.people.first { $0.id == id }
     }
     func names(_ group: KitchenGroup) -> String {
-        group.members.map(config.name(of:)).formatted(.list(type: .and, width: .narrow))
+        group.members.map(config.name(of:)).joined(separator: " & ")
     }
 
     // MARK: Syncing

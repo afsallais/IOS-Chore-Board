@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
                     clear()
                     if (intent.hasExtra("me")) putInt("me", intent.getIntExtra("me", 0))
                 }
-                val backend = if (demo) DemoBackend() else FirebaseBackend(FirebaseFirestore.getInstance(), FirebaseAuth.getInstance())
+                val backend = if (demo) DemoBackend(finished = intent.getBooleanExtra("done", false)) else FirebaseBackend(FirebaseFirestore.getInstance(), FirebaseAuth.getInstance())
                 return AppModel(application, backend, !demo && (application as ChoreBoardApp).pushAvailable, demo) as T
             }
         }

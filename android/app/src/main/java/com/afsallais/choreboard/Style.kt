@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,8 +69,6 @@ val Coral @Composable get() = LocalPalette.current.coral
 val Go @Composable get() = LocalPalette.current.go
 // Fills with dark lettering on them, the same in both themes.
 val Signal = Color(0xFFFFC61E)
-val CoralFill = Color(0xFFFF9A80)
-val GoFill = Color(0xFF6FE3A5)
 val Ink = Color(0xFF06173F)
 val AvatarBlue = Color(0xFF1D4AA8)
 val FlapLetter = Color(0xFFF6F1DE)
@@ -112,16 +111,13 @@ fun Heading(text: String, size: Int = 30, modifier: Modifier = Modifier) =
 fun SignButton(text: String, modifier: Modifier = Modifier, tint: Color? = null, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     val color = tint ?: if (filled) Signal else Accent
+    val tight = PaddingValues(horizontal = 10.dp)
     val sized = modifier.heightIn(min = 48.dp)
     if (filled) Button(onClick, sized, enabled, shape, ButtonDefaults.buttonColors(containerColor = color, contentColor = Ink,
-        disabledContainerColor = color.copy(alpha = .5f), disabledContentColor = Ink)) { Text(text, style = sign(20)) }
+        disabledContainerColor = color.copy(alpha = .5f), disabledContentColor = Ink), contentPadding = tight) { Text(text, style = sign(20), maxLines = 1) }
     else OutlinedButton(onClick, sized, enabled, shape, ButtonDefaults.outlinedButtonColors(contentColor = color),
-        border = BorderStroke(2.dp, color.copy(alpha = if (enabled) 1f else .5f))) { Text(text, style = sign(20)) }
+        border = BorderStroke(2.dp, color.copy(alpha = if (enabled) 1f else .5f)), contentPadding = tight) { Text(text, style = sign(20), maxLines = 1) }
 }
-
-@Composable
-fun Tag(text: String, color: Color = Signal) = Text(text,
-    Modifier.clip(RoundedCornerShape(5.dp)).background(color).padding(horizontal = 10.dp, vertical = 3.dp), color = Ink, style = sign(19), maxLines = 1)
 
 /** Names spelled out in split-flap tiles, one name per line, as large as the width allows. */
 @Composable

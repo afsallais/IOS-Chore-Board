@@ -2,6 +2,8 @@ package com.afsallais.choreboard
 
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -32,8 +34,18 @@ class WalkthroughTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("demo", true)).use {
             tap("Priya")
+            // Both duties fit on one screen, without scrolling.
+            ui.waitUntilAtLeastOneExists(hasText("Mark as done"), 5_000)
+            ui.onAllNodesWithText("Mark as done").assertCountEquals(2)[1].assertIsDisplayed()
+            tap("Trash is full")
+            tap("Send alert")
+            tap("Cancel the alert")
+            ui.waitUntilAtLeastOneExists(hasText("Trash is full"), 5_000)
             tap("Mark as done")
-            ui.waitUntilAtLeastOneExists(hasText("✓ Done"), 5_000)
+            ui.waitUntilAtLeastOneExists(hasText("Done by", substring = true), 5_000)
+            ui.onNodeWithContentDescription("Undo Trash").performClick()
+            ui.waitUntilAtLeastOneExists(hasText("Trash is full"), 5_000)
+            tap("Mark as done")
             ui.waitUntilDoesNotExist(hasText("Trash is full"), 5_000)
 
             tap("Schedule")

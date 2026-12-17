@@ -60,54 +60,65 @@ private struct PushInvite: View {
 
 private struct PanelTitle: View {
     let title: String
-    let detail: String
+    var mine = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(.sign(30, relativeTo: .title)).foregroundStyle(Color.accent).accessibilityAddTraits(.isHeader)
             Spacer()
-            Text(detail).font(.subheadline).foregroundStyle(Color.muted)
+            if mine { Text("Your turn").font(.subheadline).foregroundStyle(Color.muted) }
         }
     }
 }
 
 private struct DueLine: View {
-    let due: Day, today: Day, done: Bool
+    let due: Day, today: Day
     var body: some View {
-        HStack {
-            Text(due.long).font(.headline).foregroundStyle(Color.paper)
-            Spacer()
-            if done { Tag(text: "✓ Done", color: .goFill) }
-            else if due - today <= 0 { Tag(text: "Due today", color: .coralFill) }
-            else { Tag(text: due - today == 1 ? "Due tomorrow" : "Due in \(due - today) days") }
-        }
+        let days = due - today
+        Text(days <= 0 ? "Due today" : days == 1 ? "Due tomorrow"
+             : "Due \(days < 7 ? due.date.formatted(.dateTime.weekday(.wide)) : due.short), in \(days) days")
+            .font(.headline).foregroundStyle(days <= 0 ? Color.coral : Color.paper)
     }
 }
 
-private struct UpNext: View {
-    let turns: [(who: String, due: Day)]
+private struct NextLine: View {
+    let who: String, due: Day
+    var body: some View { Text("Next: \(who) (\(due.short))").font(.subheadline).foregroundStyle(Color.muted) }
+}
+
+/// Two buttons next to each other, or stacked when large text doesn't leave room.
+private struct SideBySide<Content: View>: View {
+    @ViewBuilder let content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Color.hairline.frame(height: 1)
-            ForEach(turns, id: \.due) { turn in
-                HStack(alignment: .firstTextBaseline) {
-                    Text(turn.who).font(.sign(20, relativeTo: .body)).foregroundStyle(Color.paper)
-                    Spacer()
-                    Text(turn.due.short).font(.subheadline).foregroundStyle(Color.muted)
-                }
-                .accessibilityElement(children: .combine)
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { content.lineLimit(1).minimumScaleFactor(0.8) }
+            VStack(spacing: 12) { content }
         }
     }
 }
 
 private struct DoneButton: View {
-    let done: Bool, busy: Bool
+    let busy: Bool
     let action: () -> Void
+    var body: some View { Button(busy ? "Saving…" : "Mark as done", action: action).buttonStyle(SignButton()).disabled(busy) }
+}
+
+/// A finished duty needs no more than this.
+private struct DoneRow: View {
+    let title: String, who: String, busy: Bool
+    let next: NextLine?
+    let undo: () -> Void
     var body: some View {
-        Button(action: action) { Text(busy ? "Saving…" : done ? "Undo" : "Mark as done") }
-            .buttonStyle(SignButton(color: done ? .muted : .signal, filled: !done))
-            .disabled(busy)
-            .sensoryFeedback(.success, trigger: done) { _, now in now }
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(Color.go).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.sign(24, relativeTo: .title2)).foregroundStyle(Color.accent).accessibilityAddTraits(.isHeader)
+                Text("Done by \(who)").font(.headline).foregroundStyle(Color.paper)
+                next
+            }
+            Spacer(minLength: 0)
+            Button(action: undo) { Text(busy ? "Saving…" : "Undo").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
+                .foregroundStyle(Color.muted).accessibilityLabel("Undo \(title)").disabled(busy)
+        }
     }
 }
 
@@ -119,36 +130,39 @@ private struct TrashPanel: View {
         let due = model.today.dueSunday
         let done = model.board?.trashDone.contains(due) == true
         let who = model.trashPerson(on: due)
+        let busy = model.busy.contains("trash-\(due)")
+        let alerted = model.board?.pendingAlertID != nil
+        let next = NextLine(who: model.trashPerson(on: due + 7)?.name ?? "—", due: due + 7)
 
         Panel {
-            PanelTitle(title: "Trash", detail: who?.id == model.me ? "Your week" : "This week")
-            FlapNames(names: [who?.name ?? "—"])
-            DueLine(due: due, today: model.today, done: done)
-            DoneButton(done: done, busy: model.busy.contains("trash-\(due)")) {
-                Task { await model.setTrashDone(!done, due: due) }
+            if done {
+                DoneRow(title: "Trash", who: who?.name ?? "—", busy: busy, next: next) { Task { await model.setTrashDone(false, due: due) } }
+            } else {
+                PanelTitle(title: "Trash", mine: who != nil && who?.id == model.me)
+                FlapNames(names: [who?.name ?? "—"])
+                DueLine(due: due, today: model.today)
             }
-            if model.board?.pendingAlertID != nil {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("\(who?.name ?? "They") has been told the trash is full.", systemImage: "bell.badge.fill")
-                        .font(.subheadline).foregroundStyle(Color.coral)
-                    Button("Cancel the alert") { Task { await model.cancelAlert() } }
-                        .buttonStyle(SignButton(color: .coral, filled: false))
-                }
-                .disabled(model.busy.contains("alert"))
-            } else if !done {
-                Button("Trash is full") { confirmAlert = true }
+            if alerted {
+                Label("\(who?.name ?? "They") has been told the trash is full.", systemImage: "bell.badge.fill")
+                    .font(.subheadline).foregroundStyle(Color.coral)
+            }
+            if !done || alerted {
+                SideBySide {
+                    if !done { DoneButton(busy: busy) { Task { await model.setTrashDone(true, due: due) } } }
+                    Button(alerted ? "Cancel the alert" : "Trash is full") {
+                        if alerted { Task { await model.cancelAlert() } } else { confirmAlert = true }
+                    }
                     .buttonStyle(SignButton(color: .coral, filled: false))
                     .disabled(model.busy.contains("alert"))
-                    .confirmationDialog("Alert \(who?.name ?? "them")?", isPresented: $confirmAlert, titleVisibility: .visible) {
-                        Button("Send alert") { Task { await model.sendAlert() } }
-                    } message: {
-                        Text("They get a notification within a few minutes, if they turned alerts on.")
-                    }
+                }
             }
-            UpNext(turns: (1...3).map { week in
-                let day = due + week * 7
-                return (model.trashPerson(on: day)?.name ?? "—", day)
-            })
+            if !done { next }
+        }
+        .sensoryFeedback(.success, trigger: done) { _, now in now }
+        .confirmationDialog("Alert \(who?.name ?? "them")?", isPresented: $confirmAlert, titleVisibility: .visible) {
+            Button("Send alert") { Task { await model.sendAlert() } }
+        } message: {
+            Text("They get a notification within a few minutes, if they turned alerts on.")
         }
     }
 }
@@ -159,19 +173,24 @@ private struct KitchenPanel: View {
     var body: some View {
         if let turn = model.config.kitchenTurn(on: model.today) {
             let done = model.board?.kitchenDone.contains(turn.due) == true
+            let busy = model.busy.contains("kitchen-\(turn.due)")
+            let next = model.config.kitchenTurn(index: turn.index + 1).map { NextLine(who: model.names($0.group), due: $0.due) }
             Panel {
-                PanelTitle(title: "Kitchen", detail: turn.group.name)
-                FlapNames(names: turn.group.members.map(model.config.name(of:)))
-                if let note = model.awayNote(turn) { Label(note, systemImage: "airplane").font(.subheadline).foregroundStyle(Color.muted) }
-                DueLine(due: turn.due, today: model.today, done: done)
-                DoneButton(done: done, busy: model.busy.contains("kitchen-\(turn.due)")) {
-                    Task { await model.setKitchenDone(!done, turn: turn) }
+                if done {
+                    DoneRow(title: "Kitchen", who: model.names(turn.group), busy: busy, next: next) { Task { await model.setKitchenDone(false, turn: turn) } }
+                } else {
+                    PanelTitle(title: "Kitchen", mine: model.me.map(turn.group.members.contains) == true)
+                    Text(model.names(turn.group)).font(.sign(28, relativeTo: .title)).foregroundStyle(Color.paper)
+                    if let note = model.awayNote(turn) { Label(note, systemImage: "airplane").font(.subheadline).foregroundStyle(Color.muted) }
+                    DueLine(due: turn.due, today: model.today)
+                    DoneButton(busy: busy) { Task { await model.setKitchenDone(true, turn: turn) } }
+                    next
                 }
-                UpNext(turns: (1...3).compactMap { model.config.kitchenTurn(index: turn.index + $0) }.map { (model.names($0.group), $0.due) })
             }
+            .sensoryFeedback(.success, trigger: done) { _, now in now }
         } else {
             Panel {
-                PanelTitle(title: "Kitchen", detail: "")
+                PanelTitle(title: "Kitchen")
                 Text("No kitchen groups yet. Add them under Settings → Household.").foregroundStyle(Color.muted)
             }
         }
