@@ -2,9 +2,7 @@
 
 These features store data in four new collections, which the Firebase project's rules have to allow.
 
-**The easy way:** in the Trash-Removal repository, open **Actions → Allow new app features in Firebase → Run workflow**. It adds the rule below and keeps everything else.
-
-**By hand:** in the [Firebase console](https://console.firebase.google.com/project/trash-removal-27506/firestore/rules), open **Firestore → Rules**, paste this directly below the line `match /databases/{database}/documents {`, and press **Publish**:
+In the [Firebase console](https://console.firebase.google.com/project/trash-removal-27506/firestore/rules), open **Firestore → Rules**, paste this directly below the line `match /databases/{database}/documents {`, and press **Publish**:
 
 ```
     match /{collection}/{id} {
