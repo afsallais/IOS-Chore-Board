@@ -244,9 +244,13 @@ private fun ScheduleScreen(model: AppModel, openAway: () -> Unit) {
     var open by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val weeks = (-PAST_WEEKS..26).map { model.today.dueSunday.plusWeeks(it.toLong()) }
     // Start with last week just above this one; scroll up for older weeks.
-    val list = rememberLazyListState(PAST_WEEKS)
+    val list = rememberLazyListState(PAST_WEEKS - 1)
+    Column(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Heading("Schedule", 34)
+        TextButton(openAway) { Text("Away") }
+    }
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Heading("Schedule", 34); TextButton(openAway) { Text("Away") } } }
         items(weeks, key = { it.toEpochDay() }) { due ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (due.dayOfMonth <= 7) Heading(due.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 22, Modifier.padding(top = 12.dp))
@@ -265,6 +269,7 @@ private fun ScheduleScreen(model: AppModel, openAway: () -> Unit) {
                 }
             }
         }
+    }
     }
     open?.let { WeekSheet(model, it) { open = null } }
 }
