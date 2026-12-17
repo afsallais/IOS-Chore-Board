@@ -29,7 +29,10 @@ actor DemoBackend: BoardBackend {
         }
         costs = [Expense(id: "a", title: "Cleaning supplies", cents: 2350, paidBy: 0, sharedBy: [0, 1, 2, 3, 4], date: today - 1),
                  Expense(id: "b", title: "Pizza night", cents: 4200, paidBy: 2, sharedBy: [0, 1, 2], date: today - 3),
-                 Expense(id: "c", title: "Payment", cents: 1000, paidBy: 1, sharedBy: [2], date: today - 2, isPayment: true)]
+                 Expense(id: "c", title: "Payment", cents: 1000, paidBy: 1, sharedBy: [2], date: today - 2, isPayment: true),
+                 Expense(id: "d", title: "Light bulbs", cents: 1250, paidBy: 3, sharedBy: [0, 1, 2, 3, 4], date: today - 24),
+                 Expense(id: "e", title: "Vacuum cleaner", cents: 8900, paidBy: 0, sharedBy: [0, 1, 2, 3, 4], date: today - 31),
+                 Expense(id: "f", title: "Payment", cents: 1780, paidBy: 4, sharedBy: [0], date: today - 33, isPayment: true)]
         state.absences = [Absence(id: "away", personID: 3, from: due - 2, to: due + 4)]
         work = [ExtraWork(id: "a", personID: 0, note: "Cleaned counter top", date: (today - 2).description, points: 5, createdAt: Date()),
                 ExtraWork(id: "b", personID: 0, note: "Extra trash removed", date: (today - 9).description, points: 5, createdAt: Date())]
@@ -80,6 +83,7 @@ struct DebugScreen: View {
             switch name {
             case "household": NavigationStack { HouseholdEditor(config: model.config) }
             case "away": AwayView()
+            case "history": NavigationStack { CostHistory() }.task { model.sharedPage = .costs; await model.loadShared() }
             default:
                 VStack(spacing: 24) {
                     tile(.small, 164); tile(.medium, 345)

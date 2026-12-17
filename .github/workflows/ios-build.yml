@@ -2,7 +2,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main]
+    branches: [main, tidy-costs]
     paths-ignore: ["**.md", "docs/**", "android/**", ".github/workflows/android-build.yml"]
   workflow_dispatch:
 
@@ -36,6 +36,7 @@ jobs:
   ipa:
     # One job on purpose: GitHub often has too few free Macs to start two.
     name: Build the iPhone app
+    permissions: { contents: write }
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -91,10 +92,11 @@ jobs:
           shot 5-household -me 0 -screen household
           shot 6-shopping -me 0 -tab shared
           shot 7-costs -me 0 -tab shared -page costs
+          shot 7-costs-history -me 0 -screen history
           shot 8-away -me 1 -screen away
           shot 9-widget -me 0 -screen widget
           look light
-          for x in "1-board" "2-schedule -tab schedule" "3-points -tab points" "6-shopping -tab shared" "7-costs -tab shared -page costs" "9-widget -screen widget"; do
+          for x in "1-board" "2-schedule -tab schedule" "3-points -tab points" "6-shopping -tab shared" "7-costs -tab shared -page costs" "7-costs-history -screen history" "9-widget -screen widget"; do
             set -- $x; name=$1; shift; shot "light-$name" -me 0 "$@"
           done
           rm shots/warmup.png
@@ -105,3 +107,10 @@ jobs:
           xcrun simctl uninstall "$PHONE" com.afsallais.choreboard
           xcodebuild test -project ChoreBoard.xcodeproj -scheme ChoreBoard -destination "id=$PHONE" \
             -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO ARCHS=arm64
+      - name: Commit screenshots
+        if: always()
+        run: |
+          for f in shots/*.png; do sips -Z 1400 "$f" --out "docs/screenshots/$(basename "$f")" >/dev/null; done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots && git commit -qm "Update screenshots" && git push

@@ -30,6 +30,7 @@ extension Color {
     static let signal = pair(dark: 0xFFC61E, light: 0xFFC61E)
     static let coralFill = pair(dark: 0xFF7A59, light: 0xFF9A80)
     static let goFill = pair(dark: 0x5BE39A, light: 0x6FE3A5)
+    static let avatar = pair(dark: 0x1D4AA8, light: 0x1D4AA8)
     static let ink = pair(dark: 0x06173F, light: 0x06173F)
     static let flapLetter = pair(dark: 0xF6F1DE, light: 0xF6F1DE)
 }

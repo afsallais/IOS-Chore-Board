@@ -148,91 +148,222 @@ private struct ShoppingList: View {
 
 private func euros(_ cents: Int) -> String { (Decimal(cents) / 100).formatted(.currency(code: "EUR")) }
 
+private struct CostDraft: Identifiable { let id = UUID(); var expense: Expense? }
+
+/// Your own position first; everything else is one tap away.
 private struct CostsList: View {
     @Environment(AppModel.self) private var model
-    @State private var sheet: Draft?
+    @State private var draft: CostDraft?
     @State private var settling: Debt?
-
-    struct Draft: Identifiable { let id = UUID(); var expense: Expense? }
+    @State private var showOthers = false
 
     var body: some View {
         let expenses = model.expenses ?? []
         let debts = Debt.settling(expenses)
-        let owedToMe = debts.filter { $0.to == model.me }
+        let mine = debts.filter { $0.from == model.me || $0.to == model.me }
+        let others = debts.filter { $0.from != model.me && $0.to != model.me }
         List {
             Group {
                 Section {
-                    if debts.isEmpty { Label("Everyone is even.", systemImage: "checkmark.circle.fill").foregroundStyle(Color.go) }
-                    ForEach(debts) { debt in row(debt) }
-                    if owedToMe.count > 1 {
-                        Button("Remind everyone who owes me", systemImage: "bell.fill") { Task { await model.remind(owedToMe) } }
-                            .disabled(model.busy.contains("remind") || owedToMe.allSatisfy(model.wasReminded))
+                    summary(mine, everyoneEven: debts.isEmpty)
+                    ForEach(mine) { row($0) }
+                    if !others.isEmpty {
+                        DisclosureGroup(isExpanded: $showOthers) {
+                            ForEach(others) { debt in
+                                HStack {
+                                    Text("\(name(debt.from)) owes \(name(debt.to))").foregroundStyle(Color.paper)
+                                    Spacer()
+                                    Text(euros(debt.cents)).foregroundStyle(Color.paper)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                        } label: { Text("Between others (\(others.count))").foregroundStyle(Color.muted) }
                     }
-                } header: { header("Who owes whom") } footer: {
-                    if !debts.isEmpty { Text("Debts are combined so there are as few payments as possible.") }
                 }
                 Section {
-                    Button("Add a cost", systemImage: "plus.circle.fill") { sheet = Draft() }
-                    ForEach(expenses) { e in row(e) }
-                } header: { header("Costs") }
+                    Button("Add a cost", systemImage: "plus.circle.fill") { draft = CostDraft() }
+                    ForEach(expenses.prefix(3)) { e in CostRow(expense: e) { draft = CostDraft(expense: e) } }
+                    if expenses.count > 3 {
+                        NavigationLink("All costs and payments (\(expenses.count))") { CostHistory() }.foregroundStyle(Color.accent)
+                    }
+                } header: {
+                    Text("Latest").font(.sign(22, relativeTo: .headline)).foregroundStyle(Color.accent).textCase(nil)
+                }
             }
             .listRowBackground(Color.board)
         }
         .scrollContentBackground(.hidden)
         .refreshable { await model.loadShared() }
-        .sheet(item: $sheet) { ExpenseSheet(expense: $0.expense, me: model.me ?? 0, everyone: model.config.people.map(\.id), today: model.today) }
+        .costSheet($draft)
         .alert("Mark as paid?", isPresented: Binding(get: { settling != nil }, set: { if !$0 { settling = nil } }), presenting: settling) { debt in
             Button("Mark as paid") { Task { await model.settle(debt) } }
             Button("Cancel", role: .cancel) {}
         } message: { debt in
-            Text("This records that \(model.config.name(of: debt.from)) paid \(model.config.name(of: debt.to)) \(euros(debt.cents)). It doesn't move any money.")
+            Text("This records that \(name(debt.from)) paid \(name(debt.to)) \(euros(debt.cents)). It doesn't move any money.")
         }
     }
 
-    private func header(_ text: String) -> some View {
-        Text(text).font(.sign(22, relativeTo: .headline)).foregroundStyle(Color.accent).textCase(nil)
-    }
-
-    private func row(_ debt: Debt) -> some View {
-        let mine = debt.from == model.me || debt.to == model.me
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("\(name(debt.from)) → \(name(debt.to))").fontWeight(mine ? .bold : .regular).foregroundStyle(mine ? Color.accent : Color.paper)
-                Spacer()
-                Text(euros(debt.cents)).font(.sign(22)).foregroundStyle(Color.paper)
+    private func summary(_ mine: [Debt], everyoneEven: Bool) -> some View {
+        // Settling up never leaves one person both owing and owed.
+        let owed = mine.filter { $0.to == model.me }
+        let total = mine.reduce(0) { $0 + $1.cents }
+        return HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(mine.isEmpty ? (everyoneEven ? "Everyone is even" : "You're even") : owed.isEmpty ? "You owe" : "You're owed")
+                    .font(.subheadline).foregroundStyle(Color.muted)
+                Text(euros(total)).font(.sign(40, relativeTo: .largeTitle)).foregroundStyle(mine.isEmpty ? Color.go : owed.isEmpty ? Color.coral : Color.go)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(name(debt.from)) owes \(name(debt.to)) \(euros(debt.cents))")
-            if mine {
-                HStack(spacing: 20) {
-                    if debt.to == model.me {
-                        Button(model.wasReminded(debt) ? "Reminded" : "Remind", systemImage: "bell") { Task { await model.remind([debt]) } }
-                            .disabled(model.wasReminded(debt) || model.busy.contains("remind"))
-                    }
-                    Button("Mark as paid", systemImage: "checkmark") { settling = debt }.disabled(model.busy.contains("cost"))
-                }
-                .labelStyle(.titleOnly).buttonStyle(.borderless).font(.subheadline.weight(.semibold))
+            .accessibilityElement(children: .combine)
+            Spacer()
+            if owed.count > 1 {
+                Button("Remind all") { Task { await model.remind(owed) } }
+                    .buttonStyle(.bordered)
+                    .disabled(model.busy.contains("remind") || owed.allSatisfy(model.wasReminded))
             }
         }
         .padding(.vertical, 4)
     }
 
-    private func name(_ id: Int) -> String { id == model.me ? "You" : model.config.name(of: id) }
-
-    private func row(_ e: Expense) -> some View {
-        Button { if !e.isPayment { sheet = Draft(expense: e) } } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(e.isPayment ? "\(name(e.paidBy)) paid \(e.sharedBy.first.map(name) ?? "—")" : e.title).foregroundStyle(Color.paper)
-                    Text(e.isPayment ? e.date.short : "\(e.date.short) · paid by \(e.paidBy == model.me ? "you" : model.config.name(of: e.paidBy)) · \(e.sharedBy.count == model.config.people.count ? "everyone" : "\(e.sharedBy.count) sharing")")
-                        .font(.caption).foregroundStyle(Color.muted)
+    /// The whole row opens its actions, so there are no buttons to crowd it.
+    private func row(_ debt: Debt) -> some View {
+        let owedToMe = debt.to == model.me
+        let other = model.config.name(of: owedToMe ? debt.from : debt.to)
+        let reminded = model.wasReminded(debt)
+        return Menu {
+            if owedToMe {
+                Button(reminded ? "Already reminded today" : "Remind \(other)", systemImage: "bell") { Task { await model.remind([debt]) } }
+                    .disabled(reminded || model.busy.contains("remind"))
+            }
+            Button("Mark as paid", systemImage: "checkmark") { settling = debt }.disabled(model.busy.contains("cost"))
+        } label: {
+            HStack(spacing: 12) {
+                Text(other.prefix(1).uppercased()).font(.sign(19, relativeTo: .body)).foregroundStyle(Color.flapLetter)
+                    .frame(width: 34, height: 34).background(Color.avatar, in: .circle)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(owedToMe ? "\(other) owes you" : "You owe \(other)").foregroundStyle(Color.paper)
+                    if reminded { Text("Reminded today").font(.caption).foregroundStyle(Color.muted) }
                 }
                 Spacer()
-                Text(euros(e.cents)).foregroundStyle(e.isPayment ? Color.go : Color.paper)
+                Text(euros(debt.cents)).font(.sign(21, relativeTo: .body)).foregroundStyle(Color.paper)
+                Image(systemName: "ellipsis").font(.subheadline).foregroundStyle(Color.muted)
+            }
+            .frame(minHeight: 40)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("\(owedToMe ? "\(other) owes you" : "You owe \(other)") \(euros(debt.cents))\(reminded ? ", reminded today" : "")")
+    }
+
+    private func name(_ id: Int) -> String { id == model.me ? "you" : model.config.name(of: id) }
+}
+
+/// One line per cost: what, who paid, and what it means for you.
+private struct CostRow: View {
+    @Environment(AppModel.self) private var model
+    let expense: Expense
+    let edit: () -> Void
+
+    var body: some View {
+        Button { if !expense.isPayment { edit() } } label: {
+            HStack(spacing: 12) {
+                Image(systemName: expense.isPayment ? "arrow.right.circle.fill" : "receipt").foregroundStyle(expense.isPayment ? Color.go : Color.muted).frame(width: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).foregroundStyle(Color.paper).lineLimit(1)
+                    Text(detail).font(.caption).foregroundStyle(Color.muted)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(euros(expense.cents)).foregroundStyle(Color.paper)
+                    if !expense.isPayment {
+                        Text(model.me.flatMap { expense.shares[$0] }.map { "your part \(euros($0))" } ?? "not yours").font(.caption).foregroundStyle(Color.muted)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .swipeActions { Button("Remove") { Task { await model.removeExpense(expense) } }.tint(.red) }
+    }
+
+    private func name(_ id: Int) -> String { id == model.me ? "you" : model.config.name(of: id) }
+    private var title: String {
+        guard expense.isPayment else { return expense.title }
+        let payer = expense.paidBy == model.me ? "You" : model.config.name(of: expense.paidBy)
+        return "\(payer) paid \(expense.sharedBy.first.map(name) ?? "—")"
+    }
+    private var detail: String {
+        let day = expense.date.date.formatted(.dateTime.day().month(.abbreviated))
+        return expense.isPayment ? day : "\(day), paid by \(name(expense.paidBy))"
+    }
+}
+
+/// Everything, by month, with search and a filter.
+struct CostHistory: View {
+    @Environment(AppModel.self) private var model
+    @State private var filter = Filter.all
+    @State private var search = ""
+    @State private var draft: CostDraft?
+
+    private enum Filter: String, CaseIterable { case all = "All", mine = "Mine", payments = "Payments" }
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Show", selection: $filter) { ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
+            }
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            ForEach(months, id: \.title) { month in
+                Section {
+                    ForEach(month.items) { e in CostRow(expense: e) { draft = CostDraft(expense: e) } }
+                } header: {
+                    HStack {
+                        Text(month.title).font(.sign(22, relativeTo: .headline)).foregroundStyle(Color.accent)
+                        Spacer()
+                        let spent = month.items.filter { !$0.isPayment }.reduce(0) { $0 + $1.cents }
+                        if spent > 0 { Text("\(euros(spent)) spent").font(.subheadline).foregroundStyle(Color.muted) }
+                    }
+                    .textCase(nil)
+                }
+                .listRowBackground(Color.board)
             }
         }
-        .swipeActions { Button("Remove") { Task { await model.removeExpense(e) } }.tint(.red) }
+        .overlay { if months.isEmpty { ContentUnavailableView("Nothing found", systemImage: "magnifyingglass") } }
+        .scrollContentBackground(.hidden)
+        .background(Color.wall)
+        .safeAreaInset(edge: .bottom) { UndoBar() }
+        .searchable(text: $search, prompt: "Search costs")
+        .refreshable { await model.loadShared() }
+        .navigationTitle("All costs")
+        .navigationBarTitleDisplayMode(.inline)
+        .costSheet($draft)
     }
+
+    private var months: [(title: String, items: [Expense])] {
+        let wanted = search.trimmingCharacters(in: .whitespaces)
+        var out: [(title: String, items: [Expense])] = []
+        for e in model.expenses ?? [] {
+            switch filter {
+            case .all: break
+            case .mine: guard e.paidBy == model.me || e.sharedBy.contains(model.me ?? -1) else { continue }
+            case .payments: guard e.isPayment else { continue }
+            }
+            let people = ([e.paidBy] + (e.isPayment ? e.sharedBy : [])).map(model.config.name(of:))
+            guard wanted.isEmpty || ([e.title] + people).contains(where: { $0.localizedStandardContains(wanted) }) else { continue }
+            let title = e.date.date.formatted(.dateTime.month(.wide).year())
+            if out.last?.title == title { out[out.count - 1].items.append(e) } else { out.append((title, [e])) }
+        }
+        return out
+    }
+}
+
+private struct CostSheetModifier: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var draft: CostDraft?
+    func body(content: Content) -> some View {
+        content.sheet(item: $draft) { ExpenseSheet(expense: $0.expense, me: model.me ?? 0, everyone: model.config.people.map(\.id), today: model.today) }
+    }
+}
+
+private extension View {
+    func costSheet(_ draft: Binding<CostDraft?>) -> some View { modifier(CostSheetModifier(draft: draft)) }
 }
 
 private struct ExpenseSheet: View {
