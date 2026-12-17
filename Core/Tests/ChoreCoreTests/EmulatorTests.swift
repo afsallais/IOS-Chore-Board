@@ -132,6 +132,85 @@ final class EmulatorTests: XCTestCase {
         XCTAssertTrue(left.isEmpty)
     }
 
+    func testShoppingListWithUndo() async throws {
+        let service = ChoreService(db: try await connect())
+        let paper = ShoppingItem(name: "Toilet paper", addedBy: 0, createdAt: Date(timeIntervalSince1970: 100))
+        var soap = ShoppingItem(name: "Dish soap", addedBy: 4, createdAt: Date(timeIntervalSince1970: 200))
+        try await service.save([soap, paper])
+        var list = try await service.shopping()
+        XCTAssertEqual(list, [paper, soap])
+        soap.name = "Dish soap, 2x"; soap.bought = true
+        try await service.save([soap])
+        try await service.remove([paper, soap])
+        list = try await service.shopping()
+        XCTAssertEqual(list, [])
+        try await service.save([paper, soap])
+        list = try await service.shopping()
+        XCTAssertEqual(list, [paper, soap], "Undo should bring back the same items in the same order")
+    }
+
+    func testCostsAndOneReminderADay() async throws {
+        let db = try await connect(), service = ChoreService(db: db)
+        var config = HouseConfig()
+        config.people = [anna, ben]
+        let expense = Expense(title: "Bin bags", cents: 501, paidBy: 0, sharedBy: [0, 4], date: today, createdAt: Date(timeIntervalSince1970: 100))
+        try await service.save(expense)
+        let saved = try await service.expenses()
+        XCTAssertEqual(saved, [expense])
+        let debt = try XCTUnwrap(Debt.settling(saved).first)
+        XCTAssertEqual(debt, Debt(from: 4, to: 0, cents: 250))
+
+        let first = try await service.remind(debt, config: config, today: today)
+        let second = try await service.remind(debt, config: config, today: today)
+        let tomorrow = try await service.remind(debt, config: config, today: today + 1)
+        XCTAssertTrue(first)
+        XCTAssertFalse(second)
+        XCTAssertTrue(tomorrow)
+        let nudge = try await db.get("nudges/cost_4_0_2026-12-16")?.fields
+        XCTAssertEqual(nudge?["toIndex"], .int(4))
+        XCTAssertEqual(nudge?["fromName"], .string("Anna"))
+        XCTAssertEqual(nudge?["status"], .string("pending"))
+
+        try await service.remove(expense)
+        let left = try await service.expenses()
+        XCTAssertEqual(left, [])
+    }
+
+    func testAwaySwapsWeeksAndCancelPutsThemBack() async throws {
+        let db = try await connect(), service = ChoreService(db: db)
+        var config = HouseConfig()
+        config.people = [anna, ben]
+        config.nextPersonID = 5
+        config.makePairs()
+        try await service.save(SettingsPlan(editing: config, from: BoardState(), today: today))
+        let start = try await service.load(today: today)
+        let me = try XCTUnwrap(start.trashPerson(on: today)), other = me == 0 ? 4 : 0
+
+        let plan = start.planning(Absence(personID: me, from: today, to: due), today: today)
+        XCTAssertEqual(plan.uncovered, [])
+        try await service.save(plan.absence, config: config)
+        var state = try await service.load(today: today)
+        XCTAssertEqual(state.absences, [plan.absence])
+        XCTAssertEqual(state.trashPerson(on: due), other)
+        XCTAssertEqual(state.trashPerson(on: due + 7), me)
+        let week = try await service.loadWeek(today: today)
+        XCTAssertEqual(week.trashPerson(on: due), other)
+        XCTAssertEqual(week.trashPerson(on: due + 7), me)
+
+        try await service.cancel(plan.absence, config: config)
+        state = try await service.load(today: today)
+        XCTAssertEqual(state.overrides, [:])
+        XCTAssertEqual(state.absences, [])
+
+        // Once the covering week is done, cancelling leaves the swap as it is.
+        try await service.save(plan.absence, config: config)
+        try await service.setTrashDone(true, due: due, person: other == 0 ? anna : ben)
+        try await service.cancel(plan.absence, config: config)
+        state = try await service.load(today: today)
+        XCTAssertEqual(state.trashPerson(on: due + 7), me)
+        XCTAssertEqual(state.absences, [])
+    }
+
     func testSignInIsRemembered() async throws {
         _ = try await connect()
         let env = ProcessInfo.processInfo.environment

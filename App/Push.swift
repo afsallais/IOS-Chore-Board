@@ -4,7 +4,7 @@ import FirebaseCore
 import FirebaseMessaging
 import ChoreCore
 
-/// "Trash is full" alerts sent by the household, delivered through Firebase Cloud Messaging.
+/// "Trash is full" alerts and cost reminders sent by the household, delivered through Firebase Cloud Messaging.
 /// Firebase's SDK is used only to get this phone's push token.
 @MainActor @Observable
 final class Push {
@@ -89,6 +89,7 @@ final class Push {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        QuickActions.register()
         Push.shared.start()
         return true
     }
@@ -100,6 +101,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         // 3000: the app was signed without the push permission, as with Sideloadly and a free Apple ID.
         Push.shared.failed((error as NSError).code == 3000 ? Push.needsTestFlight : error.localizedDescription)
+    }
+
+    /// A tap on a notification or on its button.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await QuickActions.handle(response)
     }
 
     /// Show alerts even while the app is open.

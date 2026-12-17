@@ -5,6 +5,7 @@ struct ScheduleView: View {
     @Environment(AppModel.self) private var model
     @State private var pastWeeks = 4
     @State private var selected: Week?
+    @State private var showAway = false
 
     struct Week: Identifiable { let due: Day; var id: Int { due.number } }
 
@@ -20,13 +21,15 @@ struct ScheduleView: View {
                                     .listRowBackground(week.due == model.today.dueSunday ? Color.frame : Color.board)
                             }
                         } header: {
-                            Text(month.title).font(.sign(22, relativeTo: .headline)).foregroundStyle(Color.signal).textCase(nil)
+                            Text(month.title).font(.sign(22, relativeTo: .headline)).foregroundStyle(Color.accent).textCase(nil)
                         }
                     }
                 }
                 .scrollContentBackground(.hidden)
                 .background(Color.wall)
                 .navigationTitle("Schedule")
+                .toolbar { Button("Away", systemImage: "airplane") { showAway = true }.labelStyle(.titleAndIcon) }
+                .sheet(isPresented: $showAway) { AwayView() }
                 .refreshable { await model.refresh() }
                 .sheet(item: $selected) { WeekSheet(due: $0.due).presentationDetents([.medium, .large]) }
             }
@@ -63,6 +66,7 @@ private struct WeekRow: View {
                 if let turn {
                     line("fork.knife", model.names(turn.group), done: model.board?.kitchenDone.contains(due) == true,
                          mine: turn.group.members.contains(model.me ?? -1), swapped: false)
+                    if let note = model.awayNote(turn) { Text(note).font(.caption).foregroundStyle(Color.muted).padding(.leading, 24) }
                 }
             }
             Spacer(minLength: 0)
@@ -75,7 +79,7 @@ private struct WeekRow: View {
     private func line(_ icon: String, _ text: String, done: Bool, mine: Bool, swapped: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon).font(.caption).foregroundStyle(Color.muted).frame(width: 16)
-            Text(text).fontWeight(mine ? .bold : .regular).foregroundStyle(mine ? Color.signal : Color.paper)
+            Text(text).fontWeight(mine ? .bold : .regular).foregroundStyle(mine ? Color.accent : Color.paper)
             if swapped { Image(systemName: "arrow.left.arrow.right").font(.caption).foregroundStyle(Color.muted).accessibilityLabel("reassigned") }
             if done { Image(systemName: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Color.go).accessibilityLabel("done") }
         }

@@ -135,6 +135,7 @@ data class BoardState(
     val scores: Map<Int, Score> = emptyMap(),
     /** Pending "trash is full" alerts: due date to document id. */
     val pendingAlerts: Map<LocalDate, String> = emptyMap(),
+    val absences: List<Absence> = emptyList(),
     /** False while showing what the phone remembers instead of what the server says. */
     val live: Boolean = true,
 ) {

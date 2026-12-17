@@ -30,7 +30,7 @@ struct PointsView: View {
                             row(work)
                         }
                     } header: {
-                        Text("Your extra work").font(.sign(22, relativeTo: .headline)).foregroundStyle(Color.signal).textCase(nil)
+                        Text("Your extra work").font(.sign(22, relativeTo: .headline)).foregroundStyle(Color.accent).textCase(nil)
                     }
                     .listRowBackground(Color.board)
                 }
@@ -52,7 +52,7 @@ struct PointsView: View {
         HStack(spacing: 14) {
             Text("\(place)").font(.sign(26)).foregroundStyle(Color.muted).frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
-                Text(person.name).font(.headline).foregroundStyle(person.id == model.me ? Color.signal : Color.paper)
+                Text(person.name).font(.headline).foregroundStyle(person.id == model.me ? Color.accent : Color.paper)
                 if !score.badges.isEmpty {
                     Text(score.badges.compactMap { Self.badges[$0]?.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: "  ")).font(.caption).foregroundStyle(Color.muted)
                 }

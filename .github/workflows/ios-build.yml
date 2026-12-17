@@ -2,7 +2,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main, ios-app]
+    branches: [main]
     paths-ignore: ["**.md", "docs/**", "android/**", ".github/workflows/android-build.yml"]
   workflow_dispatch:
 
@@ -56,7 +56,7 @@ jobs:
         with: { name: ChoreBoard-ipa, path: ChoreBoard.ipa, if-no-files-found: error }
       - name: Check that the Firebase key accepts requests from outside the website
         run: |
-          key=$(grep -o 'AIza[A-Za-z0-9_-]*' App/ChoreBoardApp.swift)
+          key=$(grep -o 'AIza[A-Za-z0-9_-]*' Shared/Theme.swift)
           curl -sS -o /dev/null -w 'HTTP %{http_code}\n' --fail-with-body "https://identitytoolkit.googleapis.com/v1/projects?key=$key"
       - name: Build for the simulator
         run: |
@@ -80,13 +80,24 @@ jobs:
             sleep 8
             xcrun simctl io "$id" screenshot "shots/$name.png"
           }
-          shot warmup -tab 0
-          shot 0-who-are-you -tab 0
-          shot 1-board -me 0 -tab 0
-          shot 2-schedule -me 0 -tab 1
-          shot 3-points -me 0 -tab 2
-          shot 4-settings -me 0 -tab 3
-          shot 5-household -me 0 -tab 4
+          look() { xcrun simctl ui "$id" appearance "$1"; }
+          look dark
+          shot warmup
+          shot 0-who-are-you
+          shot 1-board -me 0
+          shot 2-schedule -me 0 -tab schedule
+          shot 3-points -me 0 -tab points
+          shot 4-settings -me 0 -tab settings
+          shot 5-household -me 0 -screen household
+          shot 6-shopping -me 0 -tab shared
+          shot 7-costs -me 0 -tab shared -page costs
+          shot 7-costs-history -me 0 -screen history
+          shot 8-away -me 1 -screen away
+          shot 9-widget -me 0 -screen widget
+          look light
+          for x in "1-board" "2-schedule -tab schedule" "3-points -tab points" "6-shopping -tab shared" "7-costs -tab shared -page costs" "7-costs-history -screen history" "9-widget -screen widget"; do
+            set -- $x; name=$1; shift; shot "light-$name" -me 0 "$@"
+          done
           rm shots/warmup.png
       - uses: actions/upload-artifact@v4
         with: { name: screenshots, path: shots }

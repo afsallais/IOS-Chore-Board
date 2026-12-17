@@ -34,35 +34,64 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Board("Board", Icons.Default.Home), Schedule("Schedule", Icons.Default.DateRange),
-    Points("Points", Icons.Default.Star), Settings("Settings", Icons.Default.Settings)
+    Shared("Shared", Icons.Default.ShoppingCart), Points("Points", Icons.Default.Star), Settings("Settings", Icons.Default.Settings)
 }
 
 @Composable
-fun Root(model: AppModel, firstTab: Int = 0) {
-    var tab by rememberSaveable { mutableIntStateOf(firstTab.coerceAtMost(3)) }
-    var household by rememberSaveable { mutableStateOf(firstTab == 4) }
-    if (household && model.board != null) { HouseholdEditor(model) { household = false }; Problem(model); return }
+fun Root(model: AppModel, page: String?, opened: () -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var sharedPage by rememberSaveable { mutableIntStateOf(0) }
+    /** A full screen on top of the tabs. */
+    var over by rememberSaveable { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(page) {
+        when (page) {
+            null -> return@LaunchedEffect
+            "costs" -> { tab = 2; sharedPage = 1; over = null }
+            "household", "away", "history" -> over = page
+            else -> Tab.entries.indexOfFirst { it.name.equals(page, ignoreCase = true) }.let { if (it >= 0) tab = it }
+        }
+        opened()
+    }
+    LaunchedEffect(model.undo) {
+        val undo = model.undo ?: return@LaunchedEffect
+        val result = withTimeoutOrNull(8_000) { snackbar.showSnackbar(undo.text, "Undo", duration = SnackbarDuration.Indefinite) }
+        model.undo = null
+        if (result == SnackbarResult.ActionPerformed) undo.action()
+    }
+    if (over != null && model.board != null) {
+        val close = { over = null }
+        when (over) {
+            "household" -> HouseholdEditor(model, close)
+            "away" -> AwayScreen(model, close)
+            else -> CostHistory(model, snackbar, close)
+        }
+        Problem(model)
+        return
+    }
 
-    Scaffold(containerColor = Wall, bottomBar = {
+    Scaffold(containerColor = Wall, snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
         NavigationBar(containerColor = BoardBlue) {
             Tab.entries.forEachIndexed { i, t ->
                 NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(t.icon, null) }, label = { Text(t.label) },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Ink, indicatorColor = Signal, selectedTextColor = Signal,
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Ink, indicatorColor = Signal, selectedTextColor = Accent,
                         unselectedIconColor = Muted, unselectedTextColor = Muted))
             }
         }
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                tab == 3 -> SettingsScreen(model) { household = true }
+                tab == 4 -> SettingsScreen(model) { over = "household" }
                 model.config.people.isEmpty() -> NoBoard(model)
                 tab == 0 -> BoardScreen(model)
-                tab == 1 -> ScheduleScreen(model)
+                tab == 1 -> ScheduleScreen(model) { over = "away" }
+                tab == 2 -> SharedScreen(model, sharedPage, { sharedPage = it }) { over = "history" }
                 else -> PointsScreen(model)
             }
         }
@@ -72,7 +101,7 @@ fun Root(model: AppModel, firstTab: Int = 0) {
 }
 
 @Composable
-private fun Problem(model: AppModel) {
+fun Problem(model: AppModel) {
     model.problem?.let { text ->
         AlertDialog({ model.problem = null }, { TextButton({ model.problem = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(text) })
     }
@@ -105,7 +134,7 @@ private fun NoBoard(model: AppModel) {
 private fun SyncLine(model: AppModel) {
     val live = model.board?.live == true && model.syncProblem == null
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(9.dp).clip(CircleShape).background(if (live) Go else if (model.syncProblem == null) Signal else Coral))
+        Box(Modifier.size(9.dp).clip(CircleShape).background(if (live) Go else if (model.syncProblem == null) Accent else Coral))
         Text(if (live) "Live" else model.syncProblem ?: "Connecting. Showing the last known board.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -120,6 +149,7 @@ private fun BoardScreen(model: AppModel) {
             Text("Chore board", Modifier.clip(RoundedCornerShape(7.dp)).background(Signal).padding(horizontal = 12.dp, vertical = 4.dp), color = Ink, style = sign(30))
             Text(model.today.long, color = Muted, style = MaterialTheme.typography.bodyMedium)
         }
+        if (model.update != null) UpdatePanel(model)
         if (model.askAboutPush) Panel {
             Text("Get an alert when the trash is full and it's your week?", fontWeight = FontWeight.Bold, color = Paper)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -143,8 +173,8 @@ private fun DueLine(due: LocalDate, today: LocalDate, done: Boolean) = Row(Modif
     Text(due.long, Modifier.weight(1f), color = Paper, fontWeight = FontWeight.Bold)
     val days = daysBetween(today, due)
     when {
-        done -> Tag("✓ Done", Go)
-        days <= 0 -> Tag("Due today", Coral)
+        done -> Tag("✓ Done", GoFill)
+        days <= 0 -> Tag("Due today", CoralFill)
         days == 1 -> Tag("Due tomorrow")
         else -> Tag("Due in $days days")
     }
@@ -162,7 +192,7 @@ private fun UpNext(turns: List<Pair<String, LocalDate>>) = Column(verticalArrang
 
 @Composable
 private fun DoneButton(done: Boolean, busy: Boolean, onClick: () -> Unit) =
-    SignButton(if (busy) "Saving…" else if (done) "Undo" else "Mark as done", Modifier.fillMaxWidth(), if (done) Muted else Signal, !done, !busy, onClick)
+    SignButton(if (busy) "Saving…" else if (done) "Undo" else "Mark as done", Modifier.fillMaxWidth(), if (done) Muted else null, !done, !busy, onClick)
 
 @Composable
 private fun TrashPanel(model: AppModel) {
@@ -197,6 +227,7 @@ private fun KitchenPanel(model: AppModel) {
     Panel {
         PanelTitle("Kitchen", turn.group.name)
         FlapNames(turn.group.members.map(board.config::nameOf))
+        model.awayNote(turn)?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
         DueLine(turn.due, model.today, done)
         DoneButton(done, "kitchen-${turn.due}" in model.busy) { model.setKitchenDone(!done, turn) }
         UpNext((1..3).mapNotNull { board.config.kitchenTurn(turn.index + it) }.map { board.config.names(it.group) to it.due })
@@ -208,14 +239,18 @@ private fun KitchenPanel(model: AppModel) {
 private const val PAST_WEEKS = 12
 
 @Composable
-private fun ScheduleScreen(model: AppModel) {
+private fun ScheduleScreen(model: AppModel, openAway: () -> Unit) {
     val board = model.board ?: return
     var open by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val weeks = (-PAST_WEEKS..26).map { model.today.dueSunday.plusWeeks(it.toLong()) }
     // Start with last week just above this one; scroll up for older weeks.
-    val list = rememberLazyListState(PAST_WEEKS)
+    val list = rememberLazyListState(PAST_WEEKS - 1)
+    Column(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Heading("Schedule", 34)
+        TextButton(openAway) { Text("Away") }
+    }
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Heading("Schedule", 34) }
         items(weeks, key = { it.toEpochDay() }) { due ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (due.dayOfMonth <= 7) Heading(due.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 22, Modifier.padding(top = 12.dp))
@@ -229,10 +264,12 @@ private fun ScheduleScreen(model: AppModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         DutyLine(rememberVectorPainter(Icons.Default.Delete), person?.name ?: "—", due in board.trashDone, person?.id == model.me, board.override(due) != null)
                         if (turn != null) DutyLine(painterResource(R.drawable.ic_kitchen), board.config.names(turn.group), due in board.kitchenDone, model.me in turn.group.members, false)
+                        if (turn != null) model.awayNote(turn)?.let { Text(it, Modifier.padding(start = 24.dp), color = Muted, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }
         }
+    }
     }
     open?.let { WeekSheet(model, it) { open = null } }
 }
@@ -241,7 +278,7 @@ private fun ScheduleScreen(model: AppModel) {
 private fun DutyLine(icon: Painter, text: String, done: Boolean, mine: Boolean, swapped: Boolean) =
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(icon, null, Modifier.size(16.dp), Muted)
-        Text(text, Modifier.weight(1f, fill = false), color = if (mine) Signal else Paper, fontWeight = if (mine) FontWeight.Bold else null)
+        Text(text, Modifier.weight(1f, fill = false), color = if (mine) Accent else Paper, fontWeight = if (mine) FontWeight.Bold else null)
         if (swapped) Text("swapped", color = Muted, style = MaterialTheme.typography.bodySmall)
         if (done) Icon(Icons.Default.CheckCircle, "done", Modifier.size(18.dp), Go)
     }
@@ -266,12 +303,12 @@ private fun WeekSheet(model: AppModel, due: LocalDate, close: () -> Unit) {
 
 /** A labelled row that opens a menu. */
 @Composable
-private fun <T> Choice(label: String, value: String, enabled: Boolean = true, options: List<Pair<String, T>>, pick: (T) -> Unit) {
+fun <T> Choice(label: String, value: String, enabled: Boolean = true, options: List<Pair<String, T>>, pick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth().clickable(enabled) { open = true }.padding(vertical = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(label, color = Paper)
-            Row(verticalAlignment = Alignment.CenterVertically) { Text(value, color = if (enabled) Signal else Muted); Icon(Icons.Default.ArrowDropDown, null, tint = Muted) }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(value, color = if (enabled) Accent else Muted); Icon(Icons.Default.ArrowDropDown, null, tint = Muted) }
         }
         DropdownMenu(open, { open = false }) { options.forEach { (text, item) -> DropdownMenuItem({ Text(text) }, { open = false; pick(item) }) } }
     }
@@ -297,7 +334,7 @@ private fun PointsScreen(model: AppModel) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BoardBlue).padding(14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Text("${i + 1}", Modifier.width(22.dp), color = Muted, style = sign(26))
                 Column(Modifier.weight(1f)) {
-                    Text(person.name, color = if (person.id == model.me) Signal else Paper, fontWeight = FontWeight.Bold)
+                    Text(person.name, color = if (person.id == model.me) Accent else Paper, fontWeight = FontWeight.Bold)
                     if (score.badges.isNotEmpty()) Text(score.badges.joinToString("  ") { it.replace(' ', '\u00A0') }, color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Text("${score.points}", color = Paper, style = sign(28))
@@ -332,7 +369,7 @@ private fun ExtraWorkSheet(model: AppModel, work: ExtraWork?, close: () -> Unit)
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(note, { note = it.take(300) }, Modifier.fillMaxWidth(), label = { Text("What did you do?") })
                 presets.forEach { preset ->
-                    Text(preset, Modifier.fillMaxWidth().clickable { note = preset }.padding(vertical = 12.dp), color = if (note.trim() == preset) Signal else Paper)
+                    Text(preset, Modifier.fillMaxWidth().clickable { note = preset }.padding(vertical = 12.dp), color = if (note.trim() == preset) Accent else Paper)
                 }
             }
         })
@@ -377,23 +414,33 @@ private fun SettingsScreen(model: AppModel, openHousehold: () -> Unit) {
             Choice("You are", model.mePerson?.name ?: "Choose", options = model.config.people.map { it.name to it }) { model.choose(it) }
         }
         Panel {
-            SwitchRow("Trash is full alerts", model.pushOn, model.pushAvailable) { setPush(it) }
+            SwitchRow("Alerts from the household", model.pushOn, model.pushAvailable) { setPush(it) }
             Note(when {
                 !model.pushAvailable -> "This version can't receive alerts yet."
                 model.pushProblem != null -> model.pushProblem!!
-                model.pushOn && model.pushRegistered -> "On. You'll be told when someone reports it and it's your week."
+                model.pushOn && model.pushRegistered -> "On. You'll be told when the trash is full in your week, or when someone reminds you about shared costs."
                 model.pushOn -> "Connecting…"
-                else -> "Get told when someone reports it and it's your week."
+                else -> "Get told when the trash is full in your week, or when someone reminds you about shared costs."
             }, model.pushProblem != null)
             HorizontalDivider(color = Hairline)
             SwitchRow("Remind me on my duty days", model.remindersOn) { on -> if (on) allowed { model.setReminders(true) } else model.setReminders(false) }
             if (model.remindersOn) Row(Modifier.fillMaxWidth().clickable { pickTime = true }.padding(vertical = 8.dp), Arrangement.SpaceBetween) {
-                Text("Around", color = Paper); Text("%02d:%02d".format(model.reminderMinutes / 60, model.reminderMinutes % 60), color = Signal)
+                Text("Around", color = Paper); Text("%02d:%02d".format(model.reminderMinutes / 60, model.reminderMinutes % 60), color = Accent)
             }
             Note("Reminders follow the rotation as of the last time you opened the app.")
         }
+        Panel {
+            Choice("Theme", model.appearance.label, options = Appearance.entries.map { it.label to it }) { model.choose(it) }
+        }
+        if (model.update != null) UpdatePanel(model) else Panel {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = Paper)
+                TextButton({ model.checkForUpdate(asked = true) }) { Text("Check for updates") }
+            }
+            model.updateNote?.let { Note(it) }
+        }
         if (model.board != null) Panel {
-            Text("People, dates and kitchen groups", Modifier.fillMaxWidth().clickable(onClick = openHousehold).padding(vertical = 8.dp), color = Signal)
+            Text("People, dates and kitchen groups", Modifier.fillMaxWidth().clickable(onClick = openHousehold).padding(vertical = 8.dp), color = Accent)
             Note("Changes here are shared with everyone.")
         }
         SyncLine(model)
@@ -406,7 +453,19 @@ private fun SettingsScreen(model: AppModel, openHousehold: () -> Unit) {
 }
 
 @Composable
-private fun Note(text: String, bad: Boolean = false) = Text(text, color = if (bad) Coral else Muted, style = MaterialTheme.typography.bodySmall)
+fun Note(text: String, bad: Boolean = false) = Text(text, color = if (bad) Coral else Muted, style = MaterialTheme.typography.bodySmall)
+
+@Composable
+private fun UpdatePanel(model: AppModel) {
+    val release = model.update ?: return
+    val progress = model.updateProgress
+    Panel {
+        Text("Version ${release.name} is ready", fontWeight = FontWeight.Bold, color = Paper)
+        if (progress != null) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+        SignButton(if (progress != null) "Downloading…" else "Update", Modifier.fillMaxWidth(), enabled = progress == null) { model.installUpdate() }
+        Note(model.updateNote ?: "Your settings stay as they are.")
+    }
+}
 
 /** Edits a copy of the shared settings. Nothing changes for the household until Save. */
 @Composable
@@ -486,13 +545,16 @@ private fun weeks(n: Int) = if (n == 1) "Every week" else "Every $n weeks"
 
 /** Any day can be tapped; the Sunday of that week is used. */
 @Composable
-private fun SundayRow(label: String, day: LocalDate, pick: (LocalDate) -> Unit) {
+private fun SundayRow(label: String, day: LocalDate, pick: (LocalDate) -> Unit) = DayRow(label, day) { pick(it.dueSunday) }
+
+@Composable
+fun DayRow(label: String, day: LocalDate, pick: (LocalDate) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 12.dp), Arrangement.SpaceBetween) {
-        Text(label, color = Paper); Text(day.format(DateTimeFormatter.ofPattern("d MMM yyyy")), color = Signal)
+        Text(label, color = Paper); Text(day.format(DateTimeFormatter.ofPattern("d MMM yyyy")), color = Accent)
     }
     if (open) {
         val state = rememberDatePickerState(day.toEpochDay() * 86_400_000)
-        DatePickerDialog({ open = false }, { TextButton({ state.selectedDateMillis?.let { pick(LocalDate.ofEpochDay(it / 86_400_000).dueSunday) }; open = false }) { Text("OK") } }) { DatePicker(state) }
+        DatePickerDialog({ open = false }, { TextButton({ state.selectedDateMillis?.let { pick(LocalDate.ofEpochDay(it / 86_400_000)) }; open = false }) { Text("OK") } }) { DatePicker(state) }
     }
 }

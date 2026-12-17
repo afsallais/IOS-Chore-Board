@@ -5,18 +5,24 @@ The same board as the iPhone and web versions, sharing the same Firebase data. C
 <p>
 <img src="../docs/screenshots/android/1-board.png" width="200" alt="Board">
 <img src="../docs/screenshots/android/2-schedule.png" width="200" alt="Schedule">
-<img src="../docs/screenshots/android/3-points.png" width="200" alt="Points">
-<img src="../docs/screenshots/android/4-settings.png" width="200" alt="Settings">
+<img src="../docs/screenshots/android/6-shopping.png" width="200" alt="Shopping">
+<img src="../docs/screenshots/android/7-costs.png" width="200" alt="Costs">
 </p>
 
 ## Get the app
 
-Open **Actions → Android build**, pick the newest green run and download the APK under *Artifacts*. Unzip it and send the `.apk` to the phone. Open it there and allow installing from that app when Android asks.
+Send this link to each Android phone, open the file and allow the install when Android asks:
 
-- **ChoreBoard** is signed with your own key, so each version updates the last.
-- **ChoreBoard-trial** is built while there is no key yet. Uninstall it before installing anything newer.
+**https://github.com/afsallais/IOS-Chore-Board/releases/download/android/ChoreBoard.apk**
 
-Everyone with the app sees and can change this household's board, so share it only with people who live there.
+That's needed once. After that the app looks for a new version when it's opened and shows an **Update** button. Settings → **Check for updates** looks straight away. The first time, Android asks to allow Chore Board to install updates.
+
+- If the old **ChoreBoard-trial** is installed, uninstall it first. It was signed with a different key.
+- The download is public, and everyone with the app sees and can change this household's board.
+
+## Release a new version
+
+Merge the change to `main`. GitHub tests it, signs it with your key and offers it to every phone. Raise `versionName` in `app/build.gradle.kts` if you want a new number shown; the internal number goes up by itself.
 
 ## One-time setup
 

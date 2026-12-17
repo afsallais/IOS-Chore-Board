@@ -22,6 +22,18 @@ public protocol BoardBackend: Sendable {
     /// Sends "trash is full" alerts for `person` to this phone.
     func registerDevice(token: String, person: Person) async throws
     func unregisterDevice(token: String) async throws
+
+    func shopping() async throws -> [ShoppingItem]
+    /// Adds the item, or puts back its latest version. Also used to undo a removal.
+    func save(_ items: [ShoppingItem]) async throws
+    func remove(_ items: [ShoppingItem]) async throws
+    func expenses() async throws -> [Expense]
+    func save(_ expense: Expense) async throws
+    func remove(_ expense: Expense) async throws
+    /// Asks the alert sender to remind whoever owes this. Returns false if they were already reminded today.
+    func remind(_ debt: Debt, config: HouseConfig, today: Day) async throws -> Bool
+    func save(_ absence: Absence, config: HouseConfig) async throws
+    func cancel(_ absence: Absence, config: HouseConfig) async throws
 }
 
 /// Reads and writes the same documents, with the same point rules, as the web dashboard.
@@ -36,6 +48,7 @@ public final class ChoreService: BoardBackend {
         async let overrides = db.list("dutyOverrides")
         async let board = db.list("leaderboard")
         async let alerts = pendingAlerts(due: today.dueSunday)
+        async let away = absences()
 
         var state = BoardState()
         state.config = try await HouseConfig(fields: config?.fields ?? [:])
@@ -48,6 +61,25 @@ public final class ChoreService: BoardBackend {
             if let id = Int(doc.id) { state.scores[id] = Score(fields: doc.fields) }
         }
         state.pendingAlertID = try await alerts.first?.id
+        state.absences = try await away
+        return state
+    }
+
+    /// Just enough for the widget: this week, next week and the current kitchen turn.
+    public func loadWeek(today: Day) async throws -> BoardState {
+        let due = today.dueSunday
+        async let config = db.get("settings/config")
+        async let duty = db.get("duties/\(due)")
+        async let this = db.get("dutyOverrides/\(due)")
+        async let next = db.get("dutyOverrides/\(due + 7)")
+        var state = BoardState()
+        state.config = try await HouseConfig(fields: config?.fields ?? [:])
+        state.trashDone = Self.completed([try await duty].compactMap { $0 })
+        state.overrides[due] = try await this?.fields["personIndex"]?.int
+        state.overrides[due + 7] = try await next?.fields["personIndex"]?.int
+        if let turn = state.config.kitchenTurn(on: today) {
+            state.kitchenDone = Self.completed([try await db.get("kitchenDuties/\(turn.due)")].compactMap { $0 })
+        }
         return state
     }
 
@@ -197,6 +229,119 @@ public final class ChoreService: BoardBackend {
                 }
             }
             tx.write(.delete("extraWork/\(id)"))
+        }
+    }
+
+    // MARK: Shopping
+
+    public func shopping() async throws -> [ShoppingItem] {
+        try await db.list("shopping").map { d in
+            ShoppingItem(id: d.id, name: d.fields["name"]?.string ?? "", bought: d.fields["bought"]?.bool ?? false,
+                         addedBy: d.fields["addedBy"]?.int ?? -1, createdAt: d.fields["createdAt"]?.date ?? .distantPast)
+        }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
+    public func save(_ items: [ShoppingItem]) async throws {
+        try await db.commit(items.map {
+            .set("shopping/\($0.id)", ["name": .string($0.name), "bought": .bool($0.bought), "addedBy": .int($0.addedBy),
+                                       "createdAt": .timestamp($0.createdAt)], serverTimes: ["updatedAt"])
+        })
+    }
+
+    public func remove(_ items: [ShoppingItem]) async throws {
+        try await db.commit(items.map { .delete("shopping/\($0.id)") })
+    }
+
+    // MARK: Shared costs
+
+    public func expenses() async throws -> [Expense] {
+        try await db.list("expenses").compactMap { d in
+            guard let cents = d.fields["cents"]?.int, cents > 0, let paidBy = d.fields["paidBy"]?.int,
+                  let date = d.fields["date"]?.string.flatMap(Day.init(_:)) else { return nil }
+            return Expense(id: d.id, title: d.fields["title"]?.string ?? "", cents: cents, paidBy: paidBy,
+                           sharedBy: d.fields["sharedBy"]?.array?.compactMap(\.int) ?? [], date: date,
+                           isPayment: d.fields["isPayment"]?.bool ?? false, createdAt: d.fields["createdAt"]?.date ?? .distantPast)
+        }.sorted { ($0.date, $0.createdAt, $0.id) > ($1.date, $1.createdAt, $1.id) }
+    }
+
+    public func save(_ e: Expense) async throws {
+        try await db.commit([.set("expenses/\(e.id)", [
+            "title": .string(e.title), "cents": .int(e.cents), "currency": .string("EUR"), "paidBy": .int(e.paidBy),
+            "sharedBy": .array(e.sharedBy.map(FSValue.int)), "date": .string(e.date.description),
+            "isPayment": .bool(e.isPayment), "createdAt": .timestamp(e.createdAt),
+        ], serverTimes: ["updatedAt"])])
+    }
+
+    public func remove(_ expense: Expense) async throws {
+        try await db.commit([.delete("expenses/\(expense.id)")])
+    }
+
+    public func remind(_ debt: Debt, config: HouseConfig, today: Day) async throws -> Bool {
+        // One document per pair per day keeps reminders from turning into nagging.
+        let path = "nudges/cost_\(debt.from)_\(debt.to)_\(today)"
+        var sent = false
+        try await db.transaction { tx in
+            sent = try await tx.get(path) == nil
+            guard sent else { return }
+            tx.write(.set(path, [
+                "type": .string("cost_reminder"), "status": .string("pending"), "cents": .int(debt.cents),
+                "toIndex": .int(debt.from), "toName": .string(config.name(of: debt.from)),
+                "fromIndex": .int(debt.to), "fromName": .string(config.name(of: debt.to)),
+            ], serverTimes: ["createdAt"]))
+        }
+        return sent
+    }
+
+    // MARK: Away
+
+    private func absences() async throws -> [Absence] {
+        do {
+            return try await db.list("absences").compactMap { d in
+                guard let person = d.fields["personIndex"]?.int, let from = d.fields["from"]?.string.flatMap(Day.init(_:)),
+                      let to = d.fields["to"]?.string.flatMap(Day.init(_:)) else { return nil }
+                let changes = (d.fields["changes"]?.array ?? []).compactMap { item -> Absence.Change? in
+                    guard let c = item.map, let due = c["due"]?.string.flatMap(Day.init(_:)), let to = c["to"]?.int else { return nil }
+                    return .init(due: due, to: to, before: c["before"]?.int)
+                }
+                return Absence(id: d.id, personID: person, from: from, to: to, changes: changes)
+            }.sorted { ($0.from, $0.id) < ($1.from, $1.id) }
+        } catch let error as FirebaseError where error.code == 403 {
+            return []       // the Firebase rules don't allow this yet; the board itself must still load
+        }
+    }
+
+    private func override(_ due: Day, _ person: Int, _ config: HouseConfig) -> FSWrite {
+        .set("dutyOverrides/\(due)", ["personIndex": .int(person), "personName": .string(config.name(of: person))], serverTimes: ["updatedAt"])
+    }
+
+    public func save(_ a: Absence, config: HouseConfig) async throws {
+        try await db.commit([.set("absences/\(a.id)", [
+            "personIndex": .int(a.personID), "personName": .string(config.name(of: a.personID)),
+            "from": .string(a.from.description), "to": .string(a.to.description),
+            "changes": .array(a.changes.map {
+                .map(["due": .string($0.due.description), "to": .int($0.to), "before": $0.before.map(FSValue.int) ?? .null])
+            }),
+        ], serverTimes: ["createdAt"])] + a.changes.map { override($0.due, $0.to, config) })
+    }
+
+    /// Puts swapped weeks back, except swaps where a week is already done or was changed again since.
+    public func cancel(_ a: Absence, config: HouseConfig) async throws {
+        try await db.transaction { tx in
+            // Weeks were swapped in pairs; undoing only one half would be unfair to someone.
+            for at in stride(from: 0, to: a.changes.count - 1, by: 2) {
+                let pair = a.changes[at...(at + 1)]
+                var untouched = true
+                for change in pair {
+                    let current = try await tx.get("dutyOverrides/\(change.due)")?.fields["personIndex"]?.int
+                    let done = try await tx.get("duties/\(change.due)")?.fields["completed"]?.bool == true
+                    if current != change.to || done { untouched = false }
+                }
+                guard untouched else { continue }
+                for change in pair {
+                    tx.write(change.before.map { override(change.due, $0, config) } ?? .delete("dutyOverrides/\(change.due)"))
+                }
+            }
+            tx.write(.delete("absences/\(a.id)"))
         }
     }
 

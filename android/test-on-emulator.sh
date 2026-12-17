@@ -14,11 +14,20 @@ shot() { # name, then extras
   sleep 5
   adb exec-out screencap -p > "shots/$name.png"
 }
+look() { adb shell cmd uimode night "$1" >/dev/null; sleep 2; }
+look yes
 shot warmup
 shot 0-who-are-you
-shot 1-board --ei me 0 --ei tab 0
-shot 2-schedule --ei me 0 --ei tab 1
-shot 3-points --ei me 0 --ei tab 2
-shot 4-settings --ei me 0 --ei tab 3
-shot 5-household --ei me 0 --ei tab 4
+shot 1-board --ei me 0
+shot 2-schedule --ei me 0 --es page schedule
+shot 3-points --ei me 0 --es page points
+shot 4-settings --ei me 0 --es page settings
+shot 5-household --ei me 0 --es page household
+shot 6-shopping --ei me 0 --es page shared
+shot 7-costs --ei me 0 --es page costs
+shot 8-away --ei me 1 --es page away
+look no
+shot light-1-board --ei me 0
+shot light-6-shopping --ei me 0 --es page shared
+shot light-7-costs --ei me 0 --es page costs
 rm shots/warmup.png

@@ -13,3 +13,4 @@ android/shots/
 android/*.apk
 *.p12
 *.pfx
+Widget/Info.plist

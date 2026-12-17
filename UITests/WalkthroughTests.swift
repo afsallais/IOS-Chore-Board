@@ -20,6 +20,67 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 5))
         tap(app.buttons["Close"])
 
+        // Away dates show the swap before saving, and can be cancelled.
+        tap(app.navigationBars.buttons["Away"])
+        XCTAssertTrue(app.staticTexts["Tom"].firstMatch.waitForExistence(timeout: 5))
+        let save = app.buttons["Save dates"]
+        for _ in 0..<5 where !save.isHittable { app.swipeUp() }
+        tap(save)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+
+        // Shopping: add, remove, undo, edit, tick off.
+        tap(app.tabBars.buttons["Shared"])
+        let item = app.textFields["Add an item"]
+        tap(item)
+        item.typeText("Coffee\n")
+        XCTAssertTrue(app.buttons["Coffee"].waitForExistence(timeout: 5))
+        app.buttons["Coffee"].swipeLeft()
+        tap(app.buttons["Remove"])
+        XCTAssertTrue(app.buttons["Coffee"].waitForNonExistence(timeout: 5))
+        tap(app.buttons["Undo"])
+        tap(app.buttons["Coffee"])
+        let edit = app.alerts["Edit item"].textFields.firstMatch
+        tap(edit)
+        edit.typeText(" beans")
+        tap(app.alerts.buttons["Save"])
+        tap(app.buttons["Mark Coffee beans as bought"])
+        XCTAssertTrue(app.buttons["Coffee beans, bought"].waitForExistence(timeout: 5))
+
+        // Costs: add one, remind someone once, mark a debt as paid.
+        tap(app.segmentedControls.buttons["Costs"])
+        tap(app.buttons["Add a cost"])
+        tap(app.textFields["What was it for?"])
+        app.textFields["What was it for?"].typeText("Taxi")
+        tap(app.textFields["Amount"])
+        app.textFields["Amount"].typeText("30.00")
+        tap(app.buttons["Save"])
+        XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 5))
+        let owing = app.buttons.matching(NSPredicate(format: "label CONTAINS 'owes you'"))
+        tap(owing.firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remind ' AND label != 'Remind all'")).firstMatch)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'reminded today'")).firstMatch.waitForExistence(timeout: 5))
+        let before = owing.count
+        tap(owing.firstMatch)
+        tap(app.buttons["Mark as paid"].firstMatch)
+        tap(app.alerts.buttons["Mark as paid"])
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(owing.count, before - 1)
+
+        // The history can be searched and filtered, and removing there can be undone.
+        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All costs and payments'")).firstMatch
+        for _ in 0..<5 where !all.isHittable { app.swipeUp() }
+        tap(all)
+        tap(app.segmentedControls.buttons["Payments"])
+        let vacuum = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Vacuum'")).firstMatch
+        XCTAssertTrue(vacuum.waitForNonExistence(timeout: 5))
+        tap(app.segmentedControls.buttons["All"])
+        for _ in 0..<5 where !vacuum.isHittable { app.swipeUp() }
+        vacuum.swipeLeft()
+        tap(app.buttons["Remove"])
+        tap(app.buttons["Undo"])
+        XCTAssertTrue(vacuum.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+
         tap(app.tabBars.buttons["Points"])
         tap(app.buttons["Add extra work (+5)"])
         tap(app.buttons["Cleaned sofa"])
