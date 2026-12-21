@@ -217,10 +217,10 @@ class AppModel(app: Application, private val backend: BoardBackend, /** False wi
 
     // Updates
 
-    /** Looks at most every six hours by itself; the button in Settings always looks. */
+    /** Looks each time the app is opened (at most once a minute); the button in Settings always looks. */
     fun checkForUpdate(asked: Boolean) {
         val now = System.currentTimeMillis()
-        if (!asked && (demo || BuildConfig.DEBUG || now - prefs.getLong("updateChecked", 0) < 6 * 3_600_000L)) return
+        if (!asked && (demo || BuildConfig.DEBUG || now - prefs.getLong("updateChecked", 0) < 60_000L)) return
         viewModelScope.launch {
             if (asked) updateNote = "Checking…"
             try {
