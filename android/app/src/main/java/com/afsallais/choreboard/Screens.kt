@@ -254,6 +254,7 @@ private fun KitchenPanel(model: AppModel) {
             PanelTitle("Kitchen", model.me in turn.group.members)
             Text(names, color = Paper, style = sign(28))
             model.awayNote(turn)?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
+            model.kitchenFixLabel(turn)?.let { SignButton(it, Modifier.fillMaxWidth(), filled = false, enabled = !busy) { model.fixKitchen(turn) } }
             DueLine(turn.due, model.today)
             DoneButton(busy) { model.setKitchenDone(true, turn) }
             next?.let { NextLine(it) }
@@ -324,6 +325,8 @@ private fun WeekSheet(model: AppModel, due: LocalDate, close: () -> Unit) {
             board.kitchenTurn(due)?.takeIf { it.due == due }?.let { turn ->
                 HorizontalDivider(color = Hairline)
                 if (turn.skipped) Text("Kitchen: everyone's away, so there's no cleaning this time.", color = Muted) else SwitchRow("Kitchen done by ${board.config.names(turn.group)}", due in board.kitchenDone, "kitchen-$due" !in model.busy) { model.setKitchenDone(it, turn) }
+                if (!turn.skipped) model.awayNote(turn)?.let { Text(it, color = Muted) }
+                if (!turn.skipped) model.kitchenFixLabel(turn)?.let { TextButton({ model.fixKitchen(turn) }, enabled = "kitchen-$due" !in model.busy) { Text(it) } }
             }
         }
     }

@@ -191,10 +191,26 @@ class AppModel(app: Application, private val backend: BoardBackend, /** False wi
         val away = turn.group.members.filter { board.isAway(it, turn.due) }
         if (away.isNotEmpty()) {
             val who = away.joinToString(" & ") { config.nameOf(it) } + if (away.size == 1) " is away" else " are away"
-            notes += if (away.size == turn.group.members.size) "$who, and no group is free to swap" else who
+            notes += if (away.size == turn.group.members.size && board.kitchenFix(turn).isEmpty() && turn.due !in board.kitchenDone) "$who, and no other group can take it" else who
         }
         return notes.joinToString(". ").ifEmpty { null }
     }
+    /** The button for a kitchen turn whose whole group is away but was never swapped, e.g. dates saved by an older version. */
+    fun kitchenFixLabel(turn: KitchenTurn): String? {
+        val board = board ?: return null
+        val fix = board.kitchenFix(turn).ifEmpty { return null }
+        if (awayEntry(turn) == null) return null
+        if (fix.last().to == BoardState.SKIPPED) return "Mark as no cleaning"
+        return config.activeGroups.firstOrNull { it.id == fix[0].to }?.let { "Give this week to ${config.names(it)}" }
+    }
+    fun fixKitchen(turn: KitchenTurn) {
+        val board = board ?: return
+        val absence = awayEntry(turn) ?: return
+        val fix = board.kitchenFix(turn).ifEmpty { return }
+        change("kitchen-${turn.due}") { backend.addKitchen(fix, absence) }
+    }
+    private fun awayEntry(turn: KitchenTurn) = board?.absences?.firstOrNull { it.personId in turn.group.members && it.covers(turn.due) }
+
     fun newAbsence(person: Int, from: LocalDate, to: LocalDate) = Absence(newId(), person, from, to)
     fun saveAbsence(absence: Absence, after: () -> Unit) = change("away", after) { backend.saveAbsence(absence, config) }
     fun cancelAbsence(absence: Absence) = change("away") { backend.cancelAbsence(absence, config) }

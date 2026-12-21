@@ -187,6 +187,9 @@ private struct KitchenPanel: View {
                     PanelTitle(title: "Kitchen", mine: model.me.map(turn.group.members.contains) == true)
                     Text(model.names(turn.group)).font(.sign(28, relativeTo: .title)).foregroundStyle(Color.paper)
                     if let note = model.awayNote(turn) { Label(note, systemImage: "airplane").font(.subheadline).foregroundStyle(Color.muted) }
+                    if let fix = model.kitchenFixLabel(turn) {
+                        Button(fix) { Task { await model.fixKitchen(turn) } }.buttonStyle(SignButton(filled: false)).disabled(busy)
+                    }
                     DueLine(due: turn.due, today: model.today)
                     DoneButton(busy: busy) { Task { await model.setKitchenDone(true, turn: turn) } }
                     next

@@ -35,6 +35,10 @@ class DemoBackend(today: LocalDate = LocalDate.now(), finished: Boolean = false)
     override suspend fun remind(debt: Debt, config: HouseConfig, today: LocalDate) = nudged.add(debt)
     override suspend fun saveAbsence(absence: Absence, config: HouseConfig) =
         state.update { it.copy(absences = it.absences + absence, overrides = it.overrides + absence.changes.associate { c -> c.due to c.to }, kitchenAssigned = it.kitchenAssigned + absence.kitchenChanges.associate { c -> c.due to c.to }) }
+    override suspend fun addKitchen(changes: List<Absence.KitchenChange>, absence: Absence) = state.update { s ->
+        s.copy(absences = s.absences.map { if (it.id == absence.id) it.copy(kitchenChanges = it.kitchenChanges + changes) else it },
+            kitchenAssigned = s.kitchenAssigned + changes.associate { it.due to it.to })
+    }
     override suspend fun cancelAbsence(absence: Absence, config: HouseConfig) =
         state.update { it.copy(absences = it.absences - absence, overrides = it.overrides - absence.changes.map { c -> c.due }.toSet(), kitchenAssigned = it.kitchenAssigned - absence.kitchenChanges.map { c -> c.due }.toSet()) }
 

@@ -105,6 +105,19 @@ final class HouseTests: XCTestCase {
         XCTAssertEqual(cleaners(empty, turns: 3), [nil, g, a] as [Int?])
     }
 
+    func testKitchenFixForDatesSavedWithoutSwaps() {
+        var b = kitchen()
+        for p in 0..<2 { b.absences.append(Absence(personID: p, from: today, to: today.dueSunday)) }   // as an older version saved them
+        let (a, g) = (b.config.groups[0].id, b.config.groups[1].id)
+        let turn = try! XCTUnwrap(b.kitchenTurn(on: today))
+        let fix = b.kitchenFix(for: turn)
+        XCTAssertEqual(fix.map(\.to), [g, a])
+        for c in fix { b.kitchenAssigned[c.due] = c.to }
+        b.absences[0].kitchenChanges = fix
+        XCTAssertEqual(cleaners(b, turns: 3), [g, a, a] as [Int?])
+        XCTAssertEqual(b.kitchenFix(for: try! XCTUnwrap(b.kitchenTurn(on: today))), [])
+    }
+
     func testKitchenSwapLeavesDoneTurnsAlone() {
         var b = kitchen()
         b.kitchenDone = [today.dueSunday]
