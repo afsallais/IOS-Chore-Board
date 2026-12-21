@@ -176,13 +176,17 @@ extension BoardState {
     /// when everyone is away. Empty when nothing needs to change, or nothing can.
     public func kitchenFix(for turn: KitchenTurn, avoiding: Set<Day> = []) -> [Absence.KitchenChange] {
         guard !turn.skipped, !kitchenDone.contains(turn.due), isAway(turn.group, on: turn.due) else { return [] }
-        let partner = (1...52).lazy.compactMap { kitchenTurn(index: turn.index + $0) }.first { later in
-            !later.skipped && later.group.id != turn.group.id && !avoiding.contains(later.due) && !kitchenDone.contains(later.due)
-                && !isAway(later.group, on: turn.due) && !isAway(turn.group, on: later.due)
-        }
-        if let later = partner {
-            return [.init(due: turn.due, to: later.group.id, before: kitchenAssigned[turn.due], partner: later.due),
-                    .init(due: later.due, to: turn.group.id, before: kitchenAssigned[later.due], partner: turn.due)]
+        // The groups next in line cover first; the away group then takes that group's first turn after they're back.
+        let later = (1...52).compactMap { kitchenTurn(index: turn.index + $0) }
+        var tried: Set<Int> = []
+        for cover in later where !cover.skipped && cover.group.id != turn.group.id && !tried.contains(cover.group.id) {
+            tried.insert(cover.group.id)
+            guard !isAway(cover.group, on: turn.due) else { continue }
+            if let back = later.first(where: { $0.group.id == cover.group.id && !$0.skipped && !avoiding.contains($0.due)
+                                                && !kitchenDone.contains($0.due) && !isAway(turn.group, on: $0.due) }) {
+                return [.init(due: turn.due, to: cover.group.id, before: kitchenAssigned[turn.due], partner: back.due),
+                        .init(due: back.due, to: turn.group.id, before: kitchenAssigned[back.due], partner: turn.due)]
+            }
         }
         guard config.activeGroups.allSatisfy({ isAway($0, on: turn.due) }) else { return [] }
         var changes: [Absence.KitchenChange] = []

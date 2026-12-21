@@ -105,6 +105,16 @@ final class HouseTests: XCTestCase {
         XCTAssertEqual(cleaners(empty, turns: 3), [nil, g, a] as [Int?])
     }
 
+    func testNextGroupInLineCoversEvenWhenTheAwayGroupIsStillGoneNextWeek() {
+        var b = board(6)
+        b.config.kitchenStartDate = today.dueSunday
+        b.config.makePairs()
+        let ids = b.config.groups.map(\.id)
+        let (a, g, c) = (ids[0], ids[1], ids[2])
+        for p in 0..<2 { b = away(p, today, today.dueSunday + 7, on: b) }   // the first pair is gone two Sundays
+        XCTAssertEqual(cleaners(b, turns: 5), [g, g, c, a, a] as [Int?])
+    }
+
     func testKitchenFixForDatesSavedWithoutSwaps() {
         var b = kitchen()
         for p in 0..<2 { b.absences.append(Absence(personID: p, from: today, to: today.dueSunday)) }   // as an older version saved them
