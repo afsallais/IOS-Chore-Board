@@ -111,13 +111,16 @@ private struct WeekSheet: View {
                     .disabled(model.busy.contains("trash-\(due)"))
                 }
                 if let turn = model.board?.kitchenTurn(on: due), turn.due == due {
-                    if turn.skipped { Section("Kitchen") { Text("Everyone's away, so there's no cleaning this time.") } } else
-                    Section("Kitchen: \(turn.group.name)") {
-                        Toggle("Done by \(model.names(turn.group))", isOn: Binding(
-                            get: { model.board?.kitchenDone.contains(due) == true },
-                            set: { on in Task { await model.setKitchenDone(on, turn: turn) } }
-                        ))
-                        .disabled(model.busy.contains("kitchen-\(due)"))
+                    if turn.skipped {
+                        Section("Kitchen") { Text("Everyone's away, so there's no cleaning this time.") }
+                    } else {
+                        Section("Kitchen: \(turn.group.name)") {
+                            Toggle("Done by \(model.names(turn.group))", isOn: Binding(
+                                get: { model.board?.kitchenDone.contains(due) == true },
+                                set: { on in Task { await model.setKitchenDone(on, turn: turn) } }
+                            ))
+                            .disabled(model.busy.contains("kitchen-\(due)"))
+                        }
                     }
                 }
             }
