@@ -77,12 +77,14 @@ class FirebaseBackend(private val db: FirebaseFirestore, private val auth: Fireb
         val listener = addSnapshotListener { value, error -> if (error != null) close(error) else value?.let(::trySend) }
         awaitClose { listener.remove() }
     }
+    private fun assigned(docs: List<DocumentSnapshot>) =
+        docs.mapNotNull { d -> parseDay(d.id)?.let { day -> (d.get("assignedGroupId") as? Number)?.let { day to it.toInt() } } }.toMap()
     private fun completed(docs: QuerySnapshot) = docs.filter { it.get("completed") == true }.mapNotNull { parseDay(it.id) }.toSet()
 
     override fun board(): Flow<BoardState> = flow {
         signIn()
         val parts = combine(doc("settings/config").live(), db.collection("duties").live(), db.collection("kitchenDuties").live()) { config, duties, kitchen ->
-            BoardState(HouseConfig.from(config.data.orEmpty()), completed(duties), completed(kitchen), live = !config.metadata.isFromCache)
+            BoardState(HouseConfig.from(config.data.orEmpty()), completed(duties), completed(kitchen), kitchenAssigned = assigned(kitchen.documents), live = !config.metadata.isFromCache)
         }
         emitAll(combine(parts, db.collection("dutyOverrides").live(), db.collection("leaderboard").live(),
             db.collection("alerts").whereEqualTo("status", "pending").live(), absences()) { state, overrides, scores, alerts, absences ->
@@ -102,8 +104,13 @@ class FirebaseBackend(private val db: FirebaseFirestore, private val auth: Fireb
                 val c = item as? Map<*, *> ?: return@mapNotNull null
                 Absence.Change(parseDay(c["due"]) ?: return@mapNotNull null, (c["to"] as? Number)?.toInt() ?: return@mapNotNull null, (c["before"] as? Number)?.toInt())
             }
+            val kitchen = (d.get("kitchenChanges") as? List<*>).orEmpty().mapNotNull { item ->
+                val c = item as? Map<*, *> ?: return@mapNotNull null
+                Absence.KitchenChange(parseDay(c["due"]) ?: return@mapNotNull null, (c["to"] as? Number)?.toInt() ?: return@mapNotNull null,
+                    (c["before"] as? Number)?.toInt(), parseDay(c["partner"]))
+            }
             Absence(d.id, (d.get("personIndex") as? Number)?.toInt() ?: return@mapNotNull null, parseDay(d.get("from")) ?: return@mapNotNull null,
-                parseDay(d.get("to")) ?: return@mapNotNull null, changes)
+                parseDay(d.get("to")) ?: return@mapNotNull null, changes, kitchen)
         }.sortedWith(compareBy({ it.from }, { it.id }))
     }.catch { e -> if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) emit(emptyList()) else throw e }
 
@@ -114,9 +121,11 @@ class FirebaseBackend(private val db: FirebaseFirestore, private val auth: Fireb
         val due = today.dueSunday
         val config = HouseConfig.from(read("settings/config"))
         val turn = config.kitchenTurn(today)
+        val kitchen = turn?.let { read("kitchenDuties/${it.due}") }.orEmpty()
         return BoardState(config, if (read("duties/$due")["completed"] == true) setOf(due) else emptySet(),
-            if (turn != null && read("kitchenDuties/${turn.due}")["completed"] == true) setOf(turn.due) else emptySet(),
-            listOf(due, due.plusWeeks(1)).mapNotNull { day -> (read("dutyOverrides/$day")["personIndex"] as? Number)?.let { day to it.toInt() } }.toMap())
+            if (turn != null && kitchen["completed"] == true) setOf(turn.due) else emptySet(),
+            listOf(due, due.plusWeeks(1)).mapNotNull { day -> (read("dutyOverrides/$day")["personIndex"] as? Number)?.let { day to it.toInt() } }.toMap(),
+            kitchenAssigned = listOfNotNull(turn?.let { t -> (kitchen["assignedGroupId"] as? Number)?.let { t.due to it.toInt() } }).toMap())
     }
 
     // Shopping
@@ -172,10 +181,16 @@ class FirebaseBackend(private val db: FirebaseFirestore, private val auth: Fireb
     private fun Transaction.override(due: LocalDate, person: Int, config: HouseConfig) =
         set(doc("dutyOverrides/$due"), mapOf("personIndex" to person, "personName" to config.nameOf(person), "updatedAt" to now))
 
+    private fun Transaction.assign(due: LocalDate, group: Int?) =
+        set(doc("kitchenDuties/$due"), mapOf("assignedGroupId" to group, "updatedAt" to now), SetOptions.merge())
+
     override suspend fun saveAbsence(absence: Absence, config: HouseConfig) = change { tx ->
         tx.set(doc("absences/${absence.id}"), mapOf("personIndex" to absence.personId, "personName" to config.nameOf(absence.personId), "from" to absence.from.toString(),
-            "to" to absence.to.toString(), "changes" to absence.changes.map { mapOf("due" to it.due.toString(), "to" to it.to, "before" to it.before) }, "createdAt" to now))
+            "to" to absence.to.toString(), "changes" to absence.changes.map { mapOf("due" to it.due.toString(), "to" to it.to, "before" to it.before) },
+            "kitchenChanges" to absence.kitchenChanges.map { mapOf("due" to it.due.toString(), "to" to it.to, "before" to it.before, "partner" to it.partner?.toString()) },
+            "createdAt" to now))
         absence.changes.forEach { tx.override(it.due, it.to, config) }
+        absence.kitchenChanges.forEach { tx.assign(it.due, it.to) }
     }
 
     /** Puts swapped weeks back, except swaps where a week is already done or was changed again since. */
@@ -184,7 +199,17 @@ class FirebaseBackend(private val db: FirebaseFirestore, private val auth: Fireb
         val undo = absence.changes.chunked(2).filter { pair ->
             pair.size == 2 && pair.map { c -> tx.read(doc("dutyOverrides/${c.due}"))?.int("personIndex") == c.to && tx.read(doc("duties/${c.due}"))?.get("completed") != true }.all { it }
         }
+        // Kitchen swaps go back together; a turn with no cleaning goes back alone.
+        val kitchen = absence.kitchenChanges.toMutableList()
+        val back = mutableListOf<Absence.KitchenChange>()
+        while (kitchen.isNotEmpty()) {
+            val first = kitchen.first()
+            val group = kitchen.filter { it.due == first.due || it.due == first.partner }
+            kitchen.removeAll(group)
+            if (group.all { c -> tx.read(doc("kitchenDuties/${c.due}")).let { it != null && (it["assignedGroupId"] as? Number)?.toInt() == c.to && it["completed"] != true } }) back += group
+        }
         undo.flatten().forEach { c -> if (c.before != null) tx.override(c.due, c.before, config) else tx.delete(doc("dutyOverrides/${c.due}")) }
+        back.forEach { tx.assign(it.due, it.before) }
         tx.delete(doc("absences/${absence.id}"))
     }
 

@@ -8,7 +8,8 @@ import java.time.format.DateTimeParseException
 
 data class Person(val id: Int, val name: String)
 data class KitchenGroup(val id: Int, val name: String, val members: List<Int>)
-data class KitchenTurn(val index: Int, val due: LocalDate, val group: KitchenGroup)
+/** [skipped]: everyone was away, so there's no cleaning this time. */
+data class KitchenTurn(val index: Int, val due: LocalDate, val group: KitchenGroup, val skipped: Boolean = false)
 
 /** Something the person can fix, worded for them. */
 class BoardProblem(message: String) : Exception(message)
@@ -136,12 +137,25 @@ data class BoardState(
     /** Pending "trash is full" alerts: due date to document id. */
     val pendingAlerts: Map<LocalDate, String> = emptyMap(),
     val absences: List<Absence> = emptyList(),
+    /** Kitchen turns given to another group, by due date. [SKIPPED] means everyone is away. */
+    val kitchenAssigned: Map<LocalDate, Int> = emptyMap(),
     /** False while showing what the phone remembers instead of what the server says. */
     val live: Boolean = true,
 ) {
     /** The override for this day's week, if it names someone who still lives here. */
     fun override(day: LocalDate): Person? = overrides[day.dueSunday]?.let { id -> config.people.firstOrNull { it.id == id } }
     fun trashPerson(day: LocalDate): Person? = override(day) ?: config.rotationPerson(day)
+
+    /** The cleaning turn as it really is, after swaps for people who are away. */
+    fun kitchenTurn(index: Int): KitchenTurn? {
+        val turn = config.kitchenTurn(index) ?: return null
+        val id = kitchenAssigned[turn.due] ?: return turn
+        if (id == SKIPPED) return turn.copy(skipped = true)
+        return config.activeGroups.firstOrNull { it.id == id }?.let { turn.copy(group = it) } ?: turn
+    }
+    fun kitchenTurn(day: LocalDate) = config.kitchenTurn(day)?.let { kitchenTurn(it.index) }
+
+    companion object { const val SKIPPED = -1 }
     val leaderboard get() = config.people.map { it to (scores[it.id] ?: Score()) }
         .sortedWith(compareByDescending<Pair<Person, Score>> { it.second.points }.thenBy { it.first.name.lowercase() })
 }

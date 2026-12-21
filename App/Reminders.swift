@@ -34,7 +34,7 @@ final class Reminders {
             if board.trashPerson(on: due) == me, !board.trashDone.contains(due) {
                 requests.append(request("trash-\(due)", on: due, category: QuickActions.trash, title: "Trash is due today", body: "It's your week. Take it out, then mark it done."))
             }
-            if let turn = board.config.kitchenTurn(on: due), turn.due == due, turn.group.members.contains(me), !board.kitchenDone.contains(due), !board.isAway(me, on: due) {
+            if let turn = board.kitchenTurn(on: due), turn.due == due, !turn.skipped, turn.group.members.contains(me), !board.kitchenDone.contains(due), !board.isAway(me, on: due) {
                 requests.append(request("kitchen-\(due)", on: due, category: QuickActions.kitchen, title: "Kitchen cleaning is due today", body: "\(turn.group.name) is on duty."))
             }
         }

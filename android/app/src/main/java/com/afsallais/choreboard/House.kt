@@ -57,13 +57,29 @@ data class Debt(val from: Int, val to: Int, val cents: Int) {
 }
 
 /** Dates someone is away, and the weeks that were swapped because of it. */
-data class Absence(val id: String, val personId: Int, val from: LocalDate, val to: LocalDate, val changes: List<Change> = emptyList()) {
+data class Absence(val id: String, val personId: Int, val from: LocalDate, val to: LocalDate, val changes: List<Change> = emptyList(),
+                   val kitchenChanges: List<KitchenChange> = emptyList()) {
     /** One changed week. [before] is the reassignment that was there already, if any. */
     data class Change(val due: LocalDate, val to: Int, val before: Int?)
+    /** One changed kitchen turn: [to] is a group id or [BoardState.SKIPPED]; [partner] is the turn it was swapped with. */
+    data class KitchenChange(val due: LocalDate, val to: Int, val before: Int?, val partner: LocalDate?)
     fun covers(day: LocalDate) = day in from..to
 }
 
 fun BoardState.isAway(person: Int, day: LocalDate) = absences.any { it.personId == person && it.covers(day) }
+
+/** Nobody in the group is around on that day. */
+fun BoardState.isAway(group: KitchenGroup, day: LocalDate) = group.members.isNotEmpty() && group.members.all { isAway(it, day) }
+
+/** The swap that gave this kitchen turn to its group, as the other group and the other turn's due date. */
+fun BoardState.kitchenSwap(due: LocalDate): Pair<KitchenGroup, LocalDate>? {
+    for (a in absences) {
+        val c = a.kitchenChanges.firstOrNull { it.due == due } ?: continue
+        val partner = c.partner ?: continue
+        if (kitchenAssigned[due] == c.to) kitchenTurn(partner)?.let { return it.group to partner }
+    }
+    return null
+}
 
 /**
  * Swaps each trash week whose Sunday falls in the absence with the next week that works for both people,
@@ -89,5 +105,34 @@ fun BoardState.planning(absence: Absence, today: LocalDate): Pair<Absence, List<
         }
         due = due.plusWeeks(1)
     }
-    return absence.copy(changes = changes) to uncovered
+
+    // Kitchen: a group that's entirely away swaps with the next group that's free. The away group then takes
+    // that group's later turn, so whoever covered gets it back. With everyone away, there's simply no cleaning.
+    val kitchen = mutableListOf<Absence.KitchenChange>()
+    fun assign(day: LocalDate, group: Int, partner: LocalDate?) {
+        kitchen += Absence.KitchenChange(day, group, board.kitchenAssigned[day], partner)
+        board = board.copy(kitchenAssigned = board.kitchenAssigned + (day to group))
+    }
+    var i = board.config.kitchenTurn(maxOf(absence.from, today))?.index ?: return absence.copy(changes = changes) to uncovered
+    i--
+    while (true) {
+        i++
+        val turn = board.kitchenTurn(i) ?: break
+        if (turn.due > absence.to) break
+        if (turn.due < today || turn.skipped || turn.due in kitchenDone || me !in turn.group.members || !board.isAway(turn.group, turn.due)) continue
+        val later = (1..52).asSequence().mapNotNull { board.kitchenTurn(i + it) }.firstOrNull { t ->
+            !t.skipped && t.group.id != turn.group.id && kitchen.none { it.due == t.due } && t.due !in board.kitchenDone &&
+                !board.isAway(t.group, turn.due) && !board.isAway(turn.group, t.due)
+        }
+        if (later != null) {
+            val (away, covering) = turn.group.id to later.group.id
+            assign(turn.due, covering, later.due)
+            assign(later.due, away, turn.due)
+        } else if (board.config.activeGroups.all { board.isAway(it, turn.due) }) {
+            // If this group was only here to cover for another, it no longer has to be paid back.
+            board.kitchenSwap(turn.due)?.takeIf { it.second > turn.due && it.second !in board.kitchenDone }?.let { assign(it.second, turn.group.id, null) }
+            assign(turn.due, BoardState.SKIPPED, null)
+        }
+    }
+    return absence.copy(changes = changes, kitchenChanges = kitchen) to uncovered
 }

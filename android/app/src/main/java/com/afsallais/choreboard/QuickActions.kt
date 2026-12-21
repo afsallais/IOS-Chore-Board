@@ -59,7 +59,7 @@ class MarkDoneWorker(context: Context, params: WorkerParameters) : CoroutineWork
     companion object {
         suspend fun markDone(backend: BoardBackend, due: LocalDate, kitchen: Boolean) {
             val board = withTimeout(30_000) { backend.board().first { it.live } }
-            if (kitchen) board.config.kitchenTurn(due)?.takeIf { it.due == due && due !in board.kitchenDone }?.let { backend.setKitchenDone(true, it, board.config) }
+            if (kitchen) board.kitchenTurn(due)?.takeIf { it.due == due && !it.skipped && due !in board.kitchenDone }?.let { backend.setKitchenDone(true, it, board.config) }
             else if (due !in board.trashDone) board.trashPerson(due)?.let { backend.setTrashDone(true, due, it) }
         }
     }

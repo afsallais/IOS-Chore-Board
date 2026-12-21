@@ -52,7 +52,7 @@ private struct WeekRow: View {
     let due: Day
 
     var body: some View {
-        let turn = model.config.kitchenTurn(on: due).flatMap { $0.due == due ? $0 : nil }
+        let turn = model.board?.kitchenTurn(on: due).flatMap { $0.due == due ? $0 : nil }
         let person = model.trashPerson(on: due)
         HStack(spacing: 14) {
             VStack(spacing: 0) {
@@ -64,8 +64,8 @@ private struct WeekRow: View {
                 line("trash.fill", person?.name ?? "—", done: model.board?.trashDone.contains(due) == true,
                      mine: person?.id == model.me, swapped: model.board?.override(on: due) != nil)
                 if let turn {
-                    line("fork.knife", model.names(turn.group), done: model.board?.kitchenDone.contains(due) == true,
-                         mine: turn.group.members.contains(model.me ?? -1), swapped: false)
+                    line("fork.knife", turn.skipped ? "No cleaning, everyone's away" : model.names(turn.group), done: model.board?.kitchenDone.contains(due) == true,
+                         mine: !turn.skipped && turn.group.members.contains(model.me ?? -1), swapped: model.board?.kitchenAssigned[due] != nil)
                     if let note = model.awayNote(turn) { Text(note).font(.caption).foregroundStyle(Color.muted).padding(.leading, 24) }
                 }
             }
@@ -110,7 +110,8 @@ private struct WeekSheet: View {
                     ))
                     .disabled(model.busy.contains("trash-\(due)"))
                 }
-                if let turn = model.config.kitchenTurn(on: due), turn.due == due {
+                if let turn = model.board?.kitchenTurn(on: due), turn.due == due {
+                    if turn.skipped { Section("Kitchen") { Text("Everyone's away, so there's no cleaning this time.") } } else
                     Section("Kitchen: \(turn.group.name)") {
                         Toggle("Done by \(model.names(turn.group))", isOn: Binding(
                             get: { model.board?.kitchenDone.contains(due) == true },

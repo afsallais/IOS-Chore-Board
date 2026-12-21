@@ -155,6 +155,24 @@ class BackendTest {
         assertEquals(10, done.scores[me.id]?.points)
     }
 
+    @Test fun kitchenSkipIsSavedAndCancelled() = test {
+        val config = HouseConfig(listOf(anna, ben), 5).withPairs()
+        backend.save(SettingsPlan.check(config, BoardState(), today))
+        val start = until { it.config.people.size == 2 }
+        val first = start.planning(Absence("k1", 0, today, due), today).first
+        assertEquals(emptyList<Absence.KitchenChange>(), first.kitchenChanges)
+        backend.saveAbsence(first, config)
+        val half = until { it.absences.size == 1 }
+        val second = half.planning(Absence("k2", 4, today, due), today).first
+        assertEquals(listOf(BoardState.SKIPPED), second.kitchenChanges.map { it.to })
+        backend.saveAbsence(second, config)
+        val skipped = until { it.absences.size == 2 && it.kitchenTurn(today)?.skipped == true }
+        assertEquals(second.kitchenChanges, skipped.absences.first { it.id == "k2" }.kitchenChanges)
+        assertEquals(true, backend.week(today).kitchenTurn(today)?.skipped)
+        backend.cancelAbsence(second, config)
+        until { it.absences.size == 1 && it.kitchenTurn(today)?.skipped == false && it.kitchenDone.isEmpty() }
+    }
+
     @Test fun deviceFollowsThePersonUsingIt() = test {
         val token = "abc_DEF-1:APA91b_x-Y"
         backend.registerDevice(token, anna)

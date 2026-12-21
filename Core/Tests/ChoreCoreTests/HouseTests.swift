@@ -57,7 +57,59 @@ final class HouseTests: XCTestCase {
         var b = board
         b.absences.append(a)
         for c in a.changes { b.overrides[c.due] = c.to }
+        for c in a.kitchenChanges { b.kitchenAssigned[c.due] = c.to }
         return b
+    }
+
+    /// Four people in two kitchen pairs; the first pair cleans this week.
+    private func kitchen() -> BoardState {
+        var b = board(4)
+        b.config.kitchenStartDate = today.dueSunday
+        b.config.makePairs()
+        return b
+    }
+
+    private func cleaners(_ board: BoardState, turns: Int) -> [Int?] {
+        (0..<turns).map { i in board.kitchenTurn(on: today.dueSunday + i * 7).map { $0.skipped ? nil : $0.group.id } }
+    }
+
+    private func away(_ person: Int, _ from: Day, _ to: Day, on b: BoardState) -> BoardState {
+        applying(b.planning(Absence(personID: person, from: from, to: to), today: today).absence, to: b)
+    }
+
+    func testKitchenGroupSwapsOnlyWhenEveryoneInItIsAway() {
+        let due = today.dueSunday, start = kitchen()
+        let (a, b) = (start.config.groups[0].id, start.config.groups[1].id)
+        XCTAssertEqual(cleaners(start, turns: 4), [a, b, a, b])
+        let half = away(0, today, due, on: start)
+        XCTAssertEqual(cleaners(half, turns: 4), [a, b, a, b])        // one of them is still around
+        let both = away(1, today, due, on: half)
+        XCTAssertEqual(cleaners(both, turns: 4), [b, a, a, b])        // the other pair covers, then gets their turn back
+        XCTAssertEqual(cleaners(both, turns: 12).filter { $0 == a }.count, 6)
+        XCTAssertEqual(both.kitchenSwap(on: due)?.due, due + 7)
+        XCTAssertEqual(both.kitchenSwap(on: due + 7)?.due, due)
+        XCTAssertEqual(both.kitchenTurn(on: due + 7)?.group.id, a)
+    }
+
+    func testKitchenIsSkippedWhenEveryoneIsAway() {
+        let due = today.dueSunday
+        var b = kitchen()
+        for p in 0..<3 { b = away(p, due, due, on: b) }
+        let (a, g) = (b.config.groups[0].id, b.config.groups[1].id)
+        XCTAssertEqual(cleaners(b, turns: 2), [g, a])
+        let all = away(3, due, due, on: b)                               // nobody cleans, and nobody owes anyone a turn
+        XCTAssertEqual(cleaners(all, turns: 3), [nil, g, a])
+        var empty = kitchen()
+        for p in 0..<4 { empty = away(p, due, due, on: empty) }
+        XCTAssertEqual(empty.kitchenTurn(on: due)?.skipped, true)
+        XCTAssertEqual(cleaners(empty, turns: 3), [nil, g, a])
+    }
+
+    func testKitchenSwapLeavesDoneTurnsAlone() {
+        var b = kitchen()
+        b.kitchenDone = [today.dueSunday]
+        b = away(0, today, today.dueSunday, on: b)
+        XCTAssertEqual(b.planning(Absence(personID: 1, from: today, to: today.dueSunday), today: today).absence.kitchenChanges, [])
     }
 
     func testAwayTurnIsMadeUpLaterAndNobodyDoesExtra() {

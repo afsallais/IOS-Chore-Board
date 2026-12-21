@@ -180,11 +180,20 @@ class AppModel(app: Application, private val backend: BoardBackend, /** False wi
 
     // Away
 
-    /** Null unless someone in the group is away on the day the cleaning is due. */
+    /** Why this kitchen turn isn't the plain rotation, or who in the group is away. Null when there's nothing to say. */
     fun awayNote(turn: KitchenTurn): String? {
-        val away = turn.group.members.filter { board?.isAway(it, turn.due) == true }.ifEmpty { return null }
-        val note = away.joinToString(" and ") { config.nameOf(it) } + if (away.size == 1) " is away" else " are away"
-        return if (away.size == turn.group.members.size) "$note. Ask someone to cover." else note
+        val board = board ?: return null
+        if (turn.skipped) return null
+        val notes = mutableListOf<String>()
+        board.kitchenSwap(turn.due)?.let { (group, due) ->
+            notes += if (due > turn.due) "Covering for ${config.names(group)}, who take ${due.short}" else "Making up for ${config.names(group)}, who covered ${due.short}"
+        }
+        val away = turn.group.members.filter { board.isAway(it, turn.due) }
+        if (away.isNotEmpty()) {
+            val who = away.joinToString(" & ") { config.nameOf(it) } + if (away.size == 1) " is away" else " are away"
+            notes += if (away.size == turn.group.members.size) "$who, and no group is free to swap" else who
+        }
+        return notes.joinToString(". ").ifEmpty { null }
     }
     fun newAbsence(person: Int, from: LocalDate, to: LocalDate) = Absence(newId(), person, from, to)
     fun saveAbsence(absence: Absence, after: () -> Unit) = change("away", after) { backend.saveAbsence(absence, config) }
