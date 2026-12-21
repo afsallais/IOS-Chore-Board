@@ -80,11 +80,11 @@ final class HouseTests: XCTestCase {
     func testKitchenGroupSwapsOnlyWhenEveryoneInItIsAway() {
         let due = today.dueSunday, start = kitchen()
         let (a, b) = (start.config.groups[0].id, start.config.groups[1].id)
-        XCTAssertEqual(cleaners(start, turns: 4), [a, b, a, b])
+        XCTAssertEqual(cleaners(start, turns: 4), [a, b, a, b] as [Int?])
         let half = away(0, today, due, on: start)
-        XCTAssertEqual(cleaners(half, turns: 4), [a, b, a, b])        // one of them is still around
+        XCTAssertEqual(cleaners(half, turns: 4), [a, b, a, b] as [Int?])        // one of them is still around
         let both = away(1, today, due, on: half)
-        XCTAssertEqual(cleaners(both, turns: 4), [b, a, a, b])        // the other pair covers, then gets their turn back
+        XCTAssertEqual(cleaners(both, turns: 4), [b, a, a, b] as [Int?])        // the other pair covers, then gets their turn back
         XCTAssertEqual(cleaners(both, turns: 12).filter { $0 == a }.count, 6)
         XCTAssertEqual(both.kitchenSwap(on: due)?.due, due + 7)
         XCTAssertEqual(both.kitchenSwap(on: due + 7)?.due, due)
@@ -96,13 +96,13 @@ final class HouseTests: XCTestCase {
         var b = kitchen()
         for p in 0..<3 { b = away(p, due, due, on: b) }
         let (a, g) = (b.config.groups[0].id, b.config.groups[1].id)
-        XCTAssertEqual(cleaners(b, turns: 2), [g, a])
+        XCTAssertEqual(cleaners(b, turns: 2), [g, a] as [Int?])
         let all = away(3, due, due, on: b)                               // nobody cleans, and nobody owes anyone a turn
-        XCTAssertEqual(cleaners(all, turns: 3), [nil, g, a])
+        XCTAssertEqual(cleaners(all, turns: 3), [nil, g, a] as [Int?])
         var empty = kitchen()
         for p in 0..<4 { empty = away(p, due, due, on: empty) }
         XCTAssertEqual(empty.kitchenTurn(on: due)?.skipped, true)
-        XCTAssertEqual(cleaners(empty, turns: 3), [nil, g, a])
+        XCTAssertEqual(cleaners(empty, turns: 3), [nil, g, a] as [Int?])
     }
 
     func testKitchenSwapLeavesDoneTurnsAlone() {

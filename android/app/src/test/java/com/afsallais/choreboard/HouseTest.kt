@@ -75,15 +75,15 @@ class HouseTest {
     private fun cleaners(b: BoardState, turns: Int) = (0L until turns).map { w -> b.kitchenTurn(due.plusWeeks(w))?.let { if (it.skipped) null else it.group.id } }
     private fun BoardState.withKitchen(a: Absence) = copy(absences = absences + a, overrides = overrides + a.changes.associate { it.due to it.to },
         kitchenAssigned = kitchenAssigned + a.kitchenChanges.associate { it.due to it.to })
-    private fun BoardState.away(person: Int, from: LocalDate, to: LocalDate) = withKitchen(planning(away(person, from, to), today).first)
+    private fun BoardState.gone(person: Int, from: LocalDate, to: LocalDate): BoardState = withKitchen(planning(away(person, from, to), today).first)
 
     @Test fun kitchenGroupSwapsOnlyWhenEveryoneInItIsAway() {
         val start = kitchen()
         val (a, b) = start.config.groups.map { it.id }
         assertEquals(listOf(a, b, a, b), cleaners(start, 4))
-        val half = start.away(0, today, due)
+        val half = start.gone(0, today, due)
         assertEquals(listOf(a, b, a, b), cleaners(half, 4))
-        val both = half.away(1, today, due)
+        val both = half.gone(1, today, due)
         assertEquals(listOf(b, a, a, b), cleaners(both, 4))
         assertEquals(6, cleaners(both, 12).count { it == a })
         assertEquals(due.plusWeeks(1), both.kitchenSwap(due)?.second)
@@ -92,17 +92,17 @@ class HouseTest {
 
     @Test fun kitchenIsSkippedWhenEveryoneIsAway() {
         var b = kitchen()
-        for (p in 0..2) b = b.away(p, due, due)
+        for (p in 0..2) b = b.gone(p, due, due)
         val (a, g) = b.config.groups.map { it.id }
         assertEquals(listOf(g, a), cleaners(b, 2))
-        assertEquals(listOf(null, g, a), cleaners(b.away(3, due, due), 3))
+        assertEquals(listOf(null, g, a), cleaners(b.gone(3, due, due), 3))
         var empty = kitchen()
-        for (p in 0..3) empty = empty.away(p, due, due)
+        for (p in 0..3) empty = empty.gone(p, due, due)
         assertEquals(listOf(null, g, a), cleaners(empty, 3))
     }
 
     @Test fun kitchenSwapLeavesDoneTurnsAlone() {
-        val b = kitchen().copy(kitchenDone = setOf(due)).away(0, today, due)
+        val b = kitchen().copy(kitchenDone = setOf(due)).gone(0, today, due)
         assertEquals(emptyList<Absence.KitchenChange>(), b.planning(away(1, today, due), today).first.kitchenChanges)
     }
 

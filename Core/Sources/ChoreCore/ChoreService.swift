@@ -331,18 +331,22 @@ public final class ChoreService: BoardBackend {
     }
 
     public func save(_ a: Absence, config: HouseConfig) async throws {
-        try await db.commit([.set("absences/\(a.id)", [
+        let changes: [FSValue] = a.changes.map { c in
+            .map(["due": .string(c.due.description), "to": .int(c.to), "before": c.before.map(FSValue.int) ?? .null])
+        }
+        let kitchen: [FSValue] = a.kitchenChanges.map { c in
+            let partner: FSValue = c.partner.map { .string($0.description) } ?? .null
+            return .map(["due": .string(c.due.description), "to": .int(c.to), "before": c.before.map(FSValue.int) ?? .null, "partner": partner])
+        }
+        let fields: [String: FSValue] = [
             "personIndex": .int(a.personID), "personName": .string(config.name(of: a.personID)),
             "from": .string(a.from.description), "to": .string(a.to.description),
-            "changes": .array(a.changes.map {
-                .map(["due": .string($0.due.description), "to": .int($0.to), "before": $0.before.map(FSValue.int) ?? .null])
-            }),
-            "kitchenChanges": .array(a.kitchenChanges.map {
-                .map(["due": .string($0.due.description), "to": .int($0.to), "before": $0.before.map(FSValue.int) ?? .null,
-                      "partner": $0.partner.map { .string($0.description) } ?? .null])
-            }),
-        ], serverTimes: ["createdAt"])] + a.changes.map { override($0.due, $0.to, config) }
-          + a.kitchenChanges.map { assign($0.due, $0.to) })
+            "changes": .array(changes), "kitchenChanges": .array(kitchen),
+        ]
+        var writes: [FSWrite] = [.set("absences/\(a.id)", fields, serverTimes: ["createdAt"])]
+        writes += a.changes.map { override($0.due, $0.to, config) }
+        writes += a.kitchenChanges.map { assign($0.due, $0.to) }
+        try await db.commit(writes)
     }
 
     /// Puts swapped weeks back, except swaps where a week is already done or was changed again since.
