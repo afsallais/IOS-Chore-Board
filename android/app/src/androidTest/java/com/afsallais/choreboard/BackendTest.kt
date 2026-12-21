@@ -134,25 +134,46 @@ class BackendTest {
     }
 
     @Test fun awaySwapsWeeksAndTheNotificationButtonWorks() = test {
-        val config = HouseConfig(listOf(anna, ben), 5).withPairs()
-        backend.save(SettingsPlan.check(config, BoardState(), today))
-        val start = until { it.config.people.size == 2 }
-        val me = start.trashPerson(today)!!
-        val other = config.people.first { it != me }
-        val (absence, _) = start.planning(Absence("a", me.id, today, due), today)
-        backend.saveAbsence(absence, config)
-        val swapped = until { it.absences.isNotEmpty() && it.overrides.size == 2 }
-        assertEquals(listOf(absence), swapped.absences)
-        assertEquals(listOf(other, me), listOf(due, due.plusWeeks(1)).map(swapped::trashPerson))
-        assertEquals(listOf(other, me), backend.week(today).let { w -> listOf(due, due.plusWeeks(1)).map(w::trashPerson) })
-        backend.cancelAbsence(absence, config)
-        until { it.absences.isEmpty() && it.overrides.isEmpty() }
-
-        MarkDoneWorker.markDone(backend, due, kitchen = false)
-        MarkDoneWorker.markDone(backend, due, kitchen = false)
-        MarkDoneWorker.markDone(backend, config.kitchenTurn(today)!!.due, kitchen = true)
-        val done = until { due in it.trashDone && it.kitchenDone.isNotEmpty() }
-        assertEquals(10, done.scores[me.id]?.points)
+        var step = "start"
+        try {
+        step = "val config = HouseConfig(listOf(anna, ben), 5).withPairs()"
+            val config = HouseConfig(listOf(anna, ben), 5).withPairs()
+        step = "backend.save(SettingsPlan.check(config, BoardState(), today)"
+            backend.save(SettingsPlan.check(config, BoardState(), today))
+        step = "val start = until { it.config.people.size == 2 }"
+            val start = until { it.config.people.size == 2 }
+        step = "val me = start.trashPerson(today)!!"
+            val me = start.trashPerson(today)!!
+        step = "val other = config.people.first { it != me }"
+            val other = config.people.first { it != me }
+        step = "val (absence, _) = start.planning(Absence('a', me.id, today,"
+            val (absence, _) = start.planning(Absence("a", me.id, today, due), today)
+        step = "backend.saveAbsence(absence, config)"
+            backend.saveAbsence(absence, config)
+        step = "val swapped = until { it.absences.isNotEmpty() && it.overrid"
+            val swapped = until { it.absences.isNotEmpty() && it.overrides.size == 2 }
+        step = "assertEquals(listOf(absence), swapped.absences)"
+            assertEquals(listOf(absence), swapped.absences)
+        step = "assertEquals(listOf(other, me), listOf(due, due.plusWeeks(1)"
+            assertEquals(listOf(other, me), listOf(due, due.plusWeeks(1)).map(swapped::trashPerson))
+        step = "assertEquals(listOf(other, me), backend.week(today).let { w "
+            assertEquals(listOf(other, me), backend.week(today).let { w -> listOf(due, due.plusWeeks(1)).map(w::trashPerson) })
+        step = "backend.cancelAbsence(absence, config)"
+            backend.cancelAbsence(absence, config)
+        step = "until { it.absences.isEmpty() && it.overrides.isEmpty() }"
+            until { it.absences.isEmpty() && it.overrides.isEmpty() }
+    
+        step = "MarkDoneWorker.markDone(backend, due, kitchen = false)"
+            MarkDoneWorker.markDone(backend, due, kitchen = false)
+        step = "MarkDoneWorker.markDone(backend, due, kitchen = false)"
+            MarkDoneWorker.markDone(backend, due, kitchen = false)
+        step = "MarkDoneWorker.markDone(backend, config.kitchenTurn(today)!!"
+            MarkDoneWorker.markDone(backend, config.kitchenTurn(today)!!.due, kitchen = true)
+        step = "val done = until { due in it.trashDone && it.kitchenDone.isN"
+            val done = until { due in it.trashDone && it.kitchenDone.isNotEmpty() }
+        step = "assertEquals(10, done.scores[me.id]?.points)"
+            assertEquals(10, done.scores[me.id]?.points)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("Timed out at: $step") }
     }
 
     @Test fun kitchenSkipIsSavedAndCancelled() = test {
