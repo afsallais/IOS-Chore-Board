@@ -119,20 +119,26 @@ fun BoardState.planning(absence: Absence, today: LocalDate): Pair<Absence, List<
         i++
         val turn = board.kitchenTurn(i) ?: break
         if (turn.due > absence.to) break
-        if (turn.due < today || turn.skipped || turn.due in kitchenDone || me !in turn.group.members || !board.isAway(turn.group, turn.due)) continue
-        val later = (1..52).asSequence().mapNotNull { board.kitchenTurn(i + it) }.firstOrNull { t ->
-            !t.skipped && t.group.id != turn.group.id && kitchen.none { it.due == t.due } && t.due !in board.kitchenDone &&
-                !board.isAway(t.group, turn.due) && !board.isAway(turn.group, t.due)
-        }
-        if (later != null) {
-            val (away, covering) = turn.group.id to later.group.id
-            assign(turn.due, covering, later.due)
-            assign(later.due, away, turn.due)
-        } else if (board.config.activeGroups.all { board.isAway(it, turn.due) }) {
-            // If this group was only here to cover for another, it no longer has to be paid back.
-            board.kitchenSwap(turn.due)?.takeIf { it.second > turn.due && it.second !in board.kitchenDone }?.let { assign(it.second, turn.group.id, null) }
-            assign(turn.due, BoardState.SKIPPED, null)
-        }
+        if (turn.due < today || me !in turn.group.members) continue
+        board.kitchenFix(turn, kitchen.map { it.due }.toSet()).forEach { assign(it.due, it.to, it.partner) }
     }
     return absence.copy(changes = changes, kitchenChanges = kitchen) to uncovered
+}
+
+/**
+ * What should happen to a kitchen turn whose whole group is away: a swap with the next free group, or no cleaning
+ * when everyone is away. Empty when nothing needs to change, or nothing can.
+ */
+fun BoardState.kitchenFix(turn: KitchenTurn, avoiding: Set<LocalDate> = emptySet()): List<Absence.KitchenChange> {
+    if (turn.skipped || turn.due in kitchenDone || !isAway(turn.group, turn.due)) return emptyList()
+    val later = (1..52).asSequence().mapNotNull { kitchenTurn(turn.index + it) }.firstOrNull { t ->
+        !t.skipped && t.group.id != turn.group.id && t.due !in avoiding && t.due !in kitchenDone && !isAway(t.group, turn.due) && !isAway(turn.group, t.due)
+    }
+    if (later != null) return listOf(Absence.KitchenChange(turn.due, later.group.id, kitchenAssigned[turn.due], later.due),
+        Absence.KitchenChange(later.due, turn.group.id, kitchenAssigned[later.due], turn.due))
+    if (!config.activeGroups.all { isAway(it, turn.due) }) return emptyList()
+    // If this group was only here to cover for another, it no longer has to be paid back.
+    val payBack = kitchenSwap(turn.due)?.takeIf { it.second > turn.due && it.second !in kitchenDone }
+        ?.let { Absence.KitchenChange(it.second, turn.group.id, kitchenAssigned[it.second], null) }
+    return listOfNotNull(payBack, Absence.KitchenChange(turn.due, BoardState.SKIPPED, kitchenAssigned[turn.due], null))
 }

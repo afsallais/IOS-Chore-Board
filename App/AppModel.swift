@@ -345,9 +345,28 @@ final class AppModel {
         let away = turn.group.members.filter { board.isAway($0, on: turn.due) }
         if !away.isEmpty {
             let who = away.map(config.name(of:)).joined(separator: " & ") + (away.count == 1 ? " is away" : " are away")
-            notes.append(away.count == turn.group.members.count ? "\(who), and no group is free to swap" : who)
+            notes.append(away.count == turn.group.members.count && board.kitchenFix(for: turn).isEmpty && !board.kitchenDone.contains(turn.due)
+                         ? "\(who), and no other group can take it" : who)
         }
         return notes.isEmpty ? nil : notes.joined(separator: ". ")
+    }
+
+    /// The button for a kitchen turn whose whole group is away but was never swapped, e.g. dates saved by an older version.
+    func kitchenFixLabel(_ turn: KitchenTurn) -> String? {
+        guard let board, let first = board.kitchenFix(for: turn).last, awayEntry(turn) != nil else { return nil }
+        if first.to == BoardState.skipped { return "Mark as no cleaning" }
+        return board.config.activeGroups.first { $0.id == board.kitchenFix(for: turn)[0].to }.map { "Give this week to \(names($0))" }
+    }
+
+    func fixKitchen(_ turn: KitchenTurn) async {
+        guard let board, let absence = awayEntry(turn) else { return }
+        let changes = board.kitchenFix(for: turn)
+        guard !changes.isEmpty else { return }
+        await change("kitchen-\(turn.due)") { try await backend.add(changes, to: absence) }
+    }
+
+    private func awayEntry(_ turn: KitchenTurn) -> Absence? {
+        board?.absences.first { turn.group.members.contains($0.personID) && $0.covers(turn.due) }
     }
 
     func plan(_ absence: Absence) -> (absence: Absence, uncovered: [Day])? { board?.planning(absence, today: today) }

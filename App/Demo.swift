@@ -50,6 +50,10 @@ actor DemoBackend: BoardBackend {
         state.absences.append(absence)
         for c in absence.changes { state.overrides[c.due] = c.to }
     }
+    func add(_ kitchen: [Absence.KitchenChange], to absence: Absence) {
+        if let i = state.absences.firstIndex(where: { $0.id == absence.id }) { state.absences[i].kitchenChanges += kitchen }
+        for c in kitchen { state.kitchenAssigned[c.due] = c.to }
+    }
     func cancel(_ absence: Absence, config: HouseConfig) {
         state.absences.removeAll { $0.id == absence.id }
         for c in absence.changes { state.overrides[c.due] = c.before }

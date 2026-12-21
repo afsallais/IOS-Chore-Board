@@ -101,6 +101,17 @@ class HouseTest {
         assertEquals(listOf(null, g, a), cleaners(empty, 3))
     }
 
+    @Test fun kitchenFixForDatesSavedWithoutSwaps() {
+        var b = kitchen()
+        b = b.copy(absences = listOf(away(0, today, due), away(1, today, due)))      // as an older version saved them
+        val (a, g) = b.config.groups.map { it.id }
+        val fix = b.kitchenFix(b.kitchenTurn(today)!!)
+        assertEquals(listOf(g, a), fix.map { it.to })
+        b = b.copy(kitchenAssigned = fix.associate { it.due to it.to }, absences = listOf(b.absences[0].copy(kitchenChanges = fix), b.absences[1]))
+        assertEquals(listOf(g, a, a), cleaners(b, 3))
+        assertEquals(emptyList<Absence.KitchenChange>(), b.kitchenFix(b.kitchenTurn(today)!!))
+    }
+
     @Test fun kitchenSwapLeavesDoneTurnsAlone() {
         val b = kitchen().copy(kitchenDone = setOf(due)).gone(0, today, due)
         assertEquals(emptyList<Absence.KitchenChange>(), b.planning(away(1, today, due), today).first.kitchenChanges)

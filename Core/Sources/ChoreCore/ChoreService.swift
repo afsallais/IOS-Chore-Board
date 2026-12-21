@@ -34,6 +34,8 @@ public protocol BoardBackend: Sendable {
     func remind(_ debt: Debt, config: HouseConfig, today: Day) async throws -> Bool
     func save(_ absence: Absence, config: HouseConfig) async throws
     func cancel(_ absence: Absence, config: HouseConfig) async throws
+    /// Adds kitchen changes to dates already saved, for when they were saved without them.
+    func add(_ kitchen: [Absence.KitchenChange], to absence: Absence) async throws
 }
 
 /// Reads and writes the same documents, with the same point rules, as the web dashboard.
@@ -330,14 +332,23 @@ public final class ChoreService: BoardBackend {
         .set("kitchenDuties/\(due)", ["assignedGroupId": group.map(FSValue.int) ?? .null], merge: true, serverTimes: ["updatedAt"])
     }
 
+    private static func encode(_ changes: [Absence.KitchenChange]) -> [FSValue] {
+        changes.map { c in
+            let partner: FSValue = c.partner.map { .string($0.description) } ?? .null
+            return .map(["due": .string(c.due.description), "to": .int(c.to), "before": c.before.map(FSValue.int) ?? .null, "partner": partner])
+        }
+    }
+
+    public func add(_ kitchen: [Absence.KitchenChange], to a: Absence) async throws {
+        try await db.commit([.set("absences/\(a.id)", ["kitchenChanges": .array(Self.encode(a.kitchenChanges + kitchen))], merge: true)]
+                            + kitchen.map { assign($0.due, $0.to) })
+    }
+
     public func save(_ a: Absence, config: HouseConfig) async throws {
         let changes: [FSValue] = a.changes.map { c in
             .map(["due": .string(c.due.description), "to": .int(c.to), "before": c.before.map(FSValue.int) ?? .null])
         }
-        let kitchen: [FSValue] = a.kitchenChanges.map { c in
-            let partner: FSValue = c.partner.map { .string($0.description) } ?? .null
-            return .map(["due": .string(c.due.description), "to": .int(c.to), "before": c.before.map(FSValue.int) ?? .null, "partner": partner])
-        }
+        let kitchen = Self.encode(a.kitchenChanges)
         let fields: [String: FSValue] = [
             "personIndex": .int(a.personID), "personName": .string(config.name(of: a.personID)),
             "from": .string(a.from.description), "to": .string(a.to.description),

@@ -120,6 +120,10 @@ private struct WeekSheet: View {
                                 set: { on in Task { await model.setKitchenDone(on, turn: turn) } }
                             ))
                             .disabled(model.busy.contains("kitchen-\(due)"))
+                            if let note = model.awayNote(turn) { Text(note).foregroundStyle(Color.muted) }
+                            if let fix = model.kitchenFixLabel(turn) {
+                                Button(fix) { Task { await model.fixKitchen(turn) } }.disabled(model.busy.contains("kitchen-\(due)"))
+                            }
                         }
                     }
                 }

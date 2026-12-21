@@ -162,28 +162,35 @@ extension BoardState {
         var index = first.index
         while let turn = board.kitchenTurn(index: index), turn.due <= absence.to {
             defer { index += 1 }
-            guard turn.due >= today, !turn.skipped, !kitchenDone.contains(turn.due), turn.group.members.contains(me),
-                  board.isAway(turn.group, on: turn.due) else { continue }
-            let partner = (1...52).lazy.compactMap { board.kitchenTurn(index: index + $0) }.first { later in
-                !later.skipped && later.group.id != turn.group.id && !swapped.contains(later.due) && !board.kitchenDone.contains(later.due)
-                    && !board.isAway(later.group, on: turn.due) && !board.isAway(turn.group, on: later.due)
-            }
-            if let later = partner {
-                for (due, group, other) in [(turn.due, later.group.id, later.due), (later.due, turn.group.id, turn.due)] {
-                    planned.kitchenChanges.append(.init(due: due, to: group, before: board.kitchenAssigned[due], partner: other))
-                    board.kitchenAssigned[due] = group
-                    swapped.insert(due)
-                }
-            } else if board.config.activeGroups.allSatisfy({ board.isAway($0, on: turn.due) }) {
-                // If this group was only here to cover for another, it no longer has to be paid back.
-                if let swap = board.kitchenSwap(on: turn.due), swap.due > turn.due, !board.kitchenDone.contains(swap.due) {
-                    planned.kitchenChanges.append(.init(due: swap.due, to: turn.group.id, before: board.kitchenAssigned[swap.due], partner: nil))
-                    board.kitchenAssigned[swap.due] = turn.group.id
-                }
-                planned.kitchenChanges.append(.init(due: turn.due, to: BoardState.skipped, before: board.kitchenAssigned[turn.due], partner: nil))
-                board.kitchenAssigned[turn.due] = BoardState.skipped
+            guard turn.due >= today, turn.group.members.contains(me) else { continue }
+            for change in board.kitchenFix(for: turn, avoiding: swapped) {
+                planned.kitchenChanges.append(change)
+                board.kitchenAssigned[change.due] = change.to
+                swapped.insert(change.due)
             }
         }
         return (planned, uncovered)
+    }
+
+    /// What should happen to a kitchen turn whose whole group is away: a swap with the next free group, or no cleaning
+    /// when everyone is away. Empty when nothing needs to change, or nothing can.
+    public func kitchenFix(for turn: KitchenTurn, avoiding: Set<Day> = []) -> [Absence.KitchenChange] {
+        guard !turn.skipped, !kitchenDone.contains(turn.due), isAway(turn.group, on: turn.due) else { return [] }
+        let partner = (1...52).lazy.compactMap { kitchenTurn(index: turn.index + $0) }.first { later in
+            !later.skipped && later.group.id != turn.group.id && !avoiding.contains(later.due) && !kitchenDone.contains(later.due)
+                && !isAway(later.group, on: turn.due) && !isAway(turn.group, on: later.due)
+        }
+        if let later = partner {
+            return [.init(due: turn.due, to: later.group.id, before: kitchenAssigned[turn.due], partner: later.due),
+                    .init(due: later.due, to: turn.group.id, before: kitchenAssigned[later.due], partner: turn.due)]
+        }
+        guard config.activeGroups.allSatisfy({ isAway($0, on: turn.due) }) else { return [] }
+        var changes: [Absence.KitchenChange] = []
+        // If this group was only here to cover for another, it no longer has to be paid back.
+        if let swap = kitchenSwap(on: turn.due), swap.due > turn.due, !kitchenDone.contains(swap.due) {
+            changes.append(.init(due: swap.due, to: turn.group.id, before: kitchenAssigned[swap.due], partner: nil))
+        }
+        changes.append(.init(due: turn.due, to: BoardState.skipped, before: kitchenAssigned[turn.due], partner: nil))
+        return changes
     }
 }

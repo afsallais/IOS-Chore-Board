@@ -52,6 +52,8 @@ interface BoardBackend {
     suspend fun remind(debt: Debt, config: HouseConfig, today: LocalDate): Boolean
     suspend fun saveAbsence(absence: Absence, config: HouseConfig)
     suspend fun cancelAbsence(absence: Absence, config: HouseConfig)
+    /** Adds kitchen changes to dates already saved, for when they were saved without them. */
+    suspend fun addKitchen(changes: List<Absence.KitchenChange>, absence: Absence)
     suspend fun registerDevice(token: String, person: Person)
     suspend fun unregisterDevice(token: String)
 }
@@ -184,10 +186,18 @@ class FirebaseBackend(private val db: FirebaseFirestore, private val auth: Fireb
     private fun Transaction.assign(due: LocalDate, group: Int?) =
         set(doc("kitchenDuties/$due"), mapOf("assignedGroupId" to group, "updatedAt" to now), SetOptions.merge())
 
+    private fun encode(changes: List<Absence.KitchenChange>) =
+        changes.map { mapOf("due" to it.due.toString(), "to" to it.to, "before" to it.before, "partner" to it.partner?.toString()) }
+
+    override suspend fun addKitchen(changes: List<Absence.KitchenChange>, absence: Absence) = change { tx ->
+        tx.set(doc("absences/${absence.id}"), mapOf("kitchenChanges" to encode(absence.kitchenChanges + changes)), SetOptions.merge())
+        changes.forEach { tx.assign(it.due, it.to) }
+    }
+
     override suspend fun saveAbsence(absence: Absence, config: HouseConfig) = change { tx ->
         tx.set(doc("absences/${absence.id}"), mapOf("personIndex" to absence.personId, "personName" to config.nameOf(absence.personId), "from" to absence.from.toString(),
             "to" to absence.to.toString(), "changes" to absence.changes.map { mapOf("due" to it.due.toString(), "to" to it.to, "before" to it.before) },
-            "kitchenChanges" to absence.kitchenChanges.map { mapOf("due" to it.due.toString(), "to" to it.to, "before" to it.before, "partner" to it.partner?.toString()) },
+            "kitchenChanges" to encode(absence.kitchenChanges),
             "createdAt" to now))
         absence.changes.forEach { tx.override(it.due, it.to, config) }
         absence.kitchenChanges.forEach { tx.assign(it.due, it.to) }
