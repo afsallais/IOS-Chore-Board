@@ -131,11 +131,16 @@ fun BoardState.planning(absence: Absence, today: LocalDate): Pair<Absence, List<
  */
 fun BoardState.kitchenFix(turn: KitchenTurn, avoiding: Set<LocalDate> = emptySet()): List<Absence.KitchenChange> {
     if (turn.skipped || turn.due in kitchenDone || !isAway(turn.group, turn.due)) return emptyList()
-    val later = (1..52).asSequence().mapNotNull { kitchenTurn(turn.index + it) }.firstOrNull { t ->
-        !t.skipped && t.group.id != turn.group.id && t.due !in avoiding && t.due !in kitchenDone && !isAway(t.group, turn.due) && !isAway(turn.group, t.due)
+    // The groups next in line cover first; the away group then takes that group's first turn after they're back.
+    val later = (1..52).mapNotNull { kitchenTurn(turn.index + it) }
+    val tried = mutableSetOf<Int>()
+    for (cover in later) {
+        if (cover.skipped || cover.group.id == turn.group.id || !tried.add(cover.group.id) || isAway(cover.group, turn.due)) continue
+        val back = later.firstOrNull { it.group.id == cover.group.id && !it.skipped && it.due !in avoiding && it.due !in kitchenDone && !isAway(turn.group, it.due) }
+            ?: continue
+        return listOf(Absence.KitchenChange(turn.due, cover.group.id, kitchenAssigned[turn.due], back.due),
+            Absence.KitchenChange(back.due, turn.group.id, kitchenAssigned[back.due], turn.due))
     }
-    if (later != null) return listOf(Absence.KitchenChange(turn.due, later.group.id, kitchenAssigned[turn.due], later.due),
-        Absence.KitchenChange(later.due, turn.group.id, kitchenAssigned[later.due], turn.due))
     if (!config.activeGroups.all { isAway(it, turn.due) }) return emptyList()
     // If this group was only here to cover for another, it no longer has to be paid back.
     val payBack = kitchenSwap(turn.due)?.takeIf { it.second > turn.due && it.second !in kitchenDone }

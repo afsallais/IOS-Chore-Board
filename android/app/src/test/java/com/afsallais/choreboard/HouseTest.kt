@@ -101,6 +101,13 @@ class HouseTest {
         assertEquals(listOf(null, g, a), cleaners(empty, 3))
     }
 
+    @Test fun nextGroupInLineCoversEvenWhenTheAwayGroupIsStillGoneNextWeek() {
+        var b = BoardState(HouseConfig(List(6) { Person(it, "P$it") }, 6, due, 1, due).withPairs())
+        val (a, g, c) = b.config.groups.map { it.id }
+        for (p in 0..1) b = b.gone(p, today, due.plusWeeks(1))
+        assertEquals(listOf(g, g, c, a, a), cleaners(b, 5))
+    }
+
     @Test fun kitchenFixForDatesSavedWithoutSwaps() {
         var b = kitchen()
         b = b.copy(absences = listOf(away(0, today, due), away(1, today, due)))      // as an older version saved them
