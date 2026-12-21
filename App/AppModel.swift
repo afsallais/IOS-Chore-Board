@@ -124,7 +124,7 @@ final class AppModel {
         await refresh()
         guard sync == .live, let board else { return false }
         if kitchen {
-            guard let turn = config.kitchenTurn(on: due), turn.due == due else { return false }
+            guard let turn = board.kitchenTurn(on: due), turn.due == due, !turn.skipped else { return false }
             if !board.kitchenDone.contains(due) { await setKitchenDone(true, turn: turn) }
             return self.board?.kitchenDone.contains(due) == true
         }
@@ -335,12 +335,19 @@ final class AppModel {
 
     // MARK: Away
 
-    /// Nil unless someone in the group is away on the day the cleaning is due.
+    /// Why this kitchen turn isn't the plain rotation, or who in the group is away. Nil when there's nothing to say.
     func awayNote(_ turn: KitchenTurn) -> String? {
-        let away = turn.group.members.filter { board?.isAway($0, on: turn.due) == true }
-        guard !away.isEmpty else { return nil }
-        let names = away.map(config.name(of:)).formatted(.list(type: .and))
-        return away.count == turn.group.members.count ? "\(names) \(away.count == 1 ? "is" : "are") away. Ask someone to cover." : "\(names) \(away.count == 1 ? "is" : "are") away"
+        guard let board, !turn.skipped else { return nil }
+        var notes: [String] = []
+        if let swap = board.kitchenSwap(on: turn.due) {
+            notes.append(swap.due > turn.due ? "Covering for \(names(swap.group)), who take \(swap.due.short)" : "Making up for \(names(swap.group)), who covered \(swap.due.short)")
+        }
+        let away = turn.group.members.filter { board.isAway($0, on: turn.due) }
+        if !away.isEmpty {
+            let who = away.map(config.name(of:)).joined(separator: " & ") + (away.count == 1 ? " is away" : " are away")
+            notes.append(away.count == turn.group.members.count ? "\(who), and no group is free to swap" : who)
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: ". ")
     }
 
     func plan(_ absence: Absence) -> (absence: Absence, uncovered: [Day])? { board?.planning(absence, today: today) }

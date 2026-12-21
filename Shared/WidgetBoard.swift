@@ -26,7 +26,9 @@ struct WidgetBoard: View {
                     Color.hairline.frame(width: 1)
                     VStack(alignment: .leading, spacing: 4) {
                         heading("Kitchen", "fork.knife")
-                        if let turn = board.config.kitchenTurn(on: today) {
+                        if let turn = board.kitchenTurn(on: today), turn.skipped {
+                            Text("Everyone's away").font(.sign(20)).foregroundStyle(Color.paper).lineLimit(2).minimumScaleFactor(0.6)
+                        } else if let turn = board.kitchenTurn(on: today) {
                             Text(turn.group.members.map(board.config.name(of:)).joined(separator: " & "))
                                 .font(.sign(24)).foregroundStyle(Color.paper).lineLimit(2).minimumScaleFactor(0.6)
                             status(due: turn.due, done: board.kitchenDone.contains(turn.due))

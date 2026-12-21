@@ -60,7 +60,9 @@ struct AwayView: View {
             let clash = model.board?.absences.contains { $0.personID == person && $0.from <= Day(date: to) && Day(date: from) <= $0.to } == true
             Section {
                 if clash { Text("\(name) is already marked away for some of these days.").foregroundStyle(Color.coral) }
-                else if plan.absence.changes.isEmpty && plan.uncovered.isEmpty { Text("\(name) has no trash turn on a Sunday in these dates.").foregroundStyle(Color.muted) }
+                else if plan.absence.changes.isEmpty && plan.absence.kitchenChanges.isEmpty && plan.uncovered.isEmpty {
+                    Text("Nothing changes: \(name) has no turn due in these dates.").foregroundStyle(Color.muted)
+                }
                 ForEach(clash ? [] : plan.absence.changes, id: \.due) { change in
                     HStack {
                         Text(change.due.short).foregroundStyle(Color.muted)
@@ -68,14 +70,22 @@ struct AwayView: View {
                         Text(model.config.name(of: change.to)).fontWeight(.semibold).foregroundStyle(Color.paper)
                     }
                 }
+                ForEach(clash ? [] : plan.absence.kitchenChanges, id: \.due) { change in
+                    HStack {
+                        Label(change.due.short, systemImage: "fork.knife").foregroundStyle(Color.muted)
+                        Spacer()
+                        Text(change.to == BoardState.skipped ? "No cleaning, everyone's away"
+                             : model.config.groups.first { $0.id == change.to }.map(model.names) ?? "—").fontWeight(.semibold).foregroundStyle(Color.paper)
+                    }
+                }
                 ForEach(clash ? [] : plan.uncovered, id: \.self) { Text("\($0.short): nobody can swap. Agree on someone and reassign the week.").foregroundStyle(Color.coral) }
                 Button("Save dates") {
-                    let real = Absence(personID: person, from: plan.absence.from, to: plan.absence.to, changes: plan.absence.changes)
+                    let real = Absence(personID: person, from: plan.absence.from, to: plan.absence.to, changes: plan.absence.changes, kitchenChanges: plan.absence.kitchenChanges)
                     Task { if await model.saveAbsence(real) { dismiss() } }
                 }
                 .fontWeight(.bold).disabled(clash)
-            } header: { Text("Trash swaps") } footer: {
-                Text("Each turn is swapped with the next person who can take it, and \(name) does theirs later. Kitchen groups keep their week and show who's away.")
+            } header: { Text("What changes") } footer: {
+                Text("Each trash turn is swapped with the next person who can take it, and \(name) does theirs later. A kitchen group swaps only when everyone in it is away; the group that covers gets that turn back later.")
             }
         }
     }

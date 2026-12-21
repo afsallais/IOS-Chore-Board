@@ -53,7 +53,9 @@ public final class ChoreService: BoardBackend {
         var state = BoardState()
         state.config = try await HouseConfig(fields: config?.fields ?? [:])
         state.trashDone = Self.completed(try await duties)
-        state.kitchenDone = Self.completed(try await kitchen)
+        let kitchenDocs = try await kitchen
+        state.kitchenDone = Self.completed(kitchenDocs)
+        state.kitchenAssigned = Self.assigned(kitchenDocs)
         for doc in try await overrides {
             if let day = Day(doc.id), let person = doc.fields["personIndex"]?.int { state.overrides[day] = person }
         }
@@ -78,9 +80,15 @@ public final class ChoreService: BoardBackend {
         state.overrides[due] = try await this?.fields["personIndex"]?.int
         state.overrides[due + 7] = try await next?.fields["personIndex"]?.int
         if let turn = state.config.kitchenTurn(on: today) {
-            state.kitchenDone = Self.completed([try await db.get("kitchenDuties/\(turn.due)")].compactMap { $0 })
+            let doc = [try await db.get("kitchenDuties/\(turn.due)")].compactMap { $0 }
+            state.kitchenDone = Self.completed(doc)
+            state.kitchenAssigned = Self.assigned(doc)
         }
         return state
+    }
+
+    private static func assigned(_ docs: [FSDocument]) -> [Day: Int] {
+        Dictionary(uniqueKeysWithValues: docs.compactMap { d in d.fields["assignedGroupId"]?.int.flatMap { id in Day(d.id).map { ($0, id) } } })
     }
 
     private static func completed(_ docs: [FSDocument]) -> Set<Day> {
@@ -303,7 +311,11 @@ public final class ChoreService: BoardBackend {
                     guard let c = item.map, let due = c["due"]?.string.flatMap(Day.init(_:)), let to = c["to"]?.int else { return nil }
                     return .init(due: due, to: to, before: c["before"]?.int)
                 }
-                return Absence(id: d.id, personID: person, from: from, to: to, changes: changes)
+                let kitchen = (d.fields["kitchenChanges"]?.array ?? []).compactMap { item -> Absence.KitchenChange? in
+                    guard let c = item.map, let due = c["due"]?.string.flatMap(Day.init(_:)), let to = c["to"]?.int else { return nil }
+                    return .init(due: due, to: to, before: c["before"]?.int, partner: c["partner"]?.string.flatMap(Day.init(_:)))
+                }
+                return Absence(id: d.id, personID: person, from: from, to: to, changes: changes, kitchenChanges: kitchen)
             }.sorted { ($0.from, $0.id) < ($1.from, $1.id) }
         } catch let error as FirebaseError where error.code == 403 {
             return []       // the Firebase rules don't allow this yet; the board itself must still load
@@ -314,14 +326,27 @@ public final class ChoreService: BoardBackend {
         .set("dutyOverrides/\(due)", ["personIndex": .int(person), "personName": .string(config.name(of: person))], serverTimes: ["updatedAt"])
     }
 
+    private func assign(_ due: Day, _ group: Int?) -> FSWrite {
+        .set("kitchenDuties/\(due)", ["assignedGroupId": group.map(FSValue.int) ?? .null], merge: true, serverTimes: ["updatedAt"])
+    }
+
     public func save(_ a: Absence, config: HouseConfig) async throws {
-        try await db.commit([.set("absences/\(a.id)", [
+        let changes: [FSValue] = a.changes.map { c in
+            .map(["due": .string(c.due.description), "to": .int(c.to), "before": c.before.map(FSValue.int) ?? .null])
+        }
+        let kitchen: [FSValue] = a.kitchenChanges.map { c in
+            let partner: FSValue = c.partner.map { .string($0.description) } ?? .null
+            return .map(["due": .string(c.due.description), "to": .int(c.to), "before": c.before.map(FSValue.int) ?? .null, "partner": partner])
+        }
+        let fields: [String: FSValue] = [
             "personIndex": .int(a.personID), "personName": .string(config.name(of: a.personID)),
             "from": .string(a.from.description), "to": .string(a.to.description),
-            "changes": .array(a.changes.map {
-                .map(["due": .string($0.due.description), "to": .int($0.to), "before": $0.before.map(FSValue.int) ?? .null])
-            }),
-        ], serverTimes: ["createdAt"])] + a.changes.map { override($0.due, $0.to, config) })
+            "changes": .array(changes), "kitchenChanges": .array(kitchen),
+        ]
+        var writes: [FSWrite] = [.set("absences/\(a.id)", fields, serverTimes: ["createdAt"])]
+        writes += a.changes.map { override($0.due, $0.to, config) }
+        writes += a.kitchenChanges.map { assign($0.due, $0.to) }
+        try await db.commit(writes)
     }
 
     /// Puts swapped weeks back, except swaps where a week is already done or was changed again since.
@@ -340,6 +365,18 @@ public final class ChoreService: BoardBackend {
                 for change in pair {
                     tx.write(change.before.map { override(change.due, $0, config) } ?? .delete("dutyOverrides/\(change.due)"))
                 }
+            }
+            // Kitchen swaps go back together; a turn with no cleaning goes back alone.
+            var kitchen = a.kitchenChanges
+            while let change = kitchen.first {
+                let group = kitchen.filter { $0.due == change.due || $0.due == change.partner }
+                kitchen.removeAll { group.contains($0) }
+                var untouched = true
+                for c in group {
+                    let doc = try await tx.get("kitchenDuties/\(c.due)")?.fields
+                    if doc?["assignedGroupId"]?.int != c.to || doc?["completed"]?.bool == true { untouched = false }
+                }
+                if untouched { for c in group { tx.write(assign(c.due, c.before)) } }
             }
             tx.write(.delete("absences/\(a.id)"))
         }

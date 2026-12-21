@@ -301,12 +301,18 @@ fun AwayScreen(model: AppModel, close: () -> Unit) {
                 val (plan, uncovered) = remember(board, person, from, to) { board.planning(model.newAbsence(person, from, to), model.today) }
                 if (board.absences.any { it.personId == person && it.from <= to && from <= it.to }) Text("$name is already marked away for some of these days.", color = Coral)
                 else {
-                    if (plan.changes.isEmpty() && uncovered.isEmpty()) Text("$name has no trash turn on a Sunday in these dates.", color = Muted)
+                    if (plan.changes.isEmpty() && plan.kitchenChanges.isEmpty() && uncovered.isEmpty()) Text("Nothing changes: $name has no turn due in these dates.", color = Muted)
                     plan.changes.forEach { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(it.due.short, color = Muted); Text(board.config.nameOf(it.to), color = Paper, fontWeight = FontWeight.Bold) } }
+                    plan.kitchenChanges.forEach { c ->
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                            Text("Kitchen ${c.due.short}", color = Muted)
+                            Text(if (c.to == BoardState.SKIPPED) "No cleaning" else board.config.groups.firstOrNull { it.id == c.to }?.let(board.config::names) ?: "—", color = Paper, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     uncovered.forEach { Text("${it.short}: nobody can swap. Agree on someone and reassign the week.", color = Coral) }
                     SignButton("Save dates", Modifier.fillMaxWidth(), enabled = !busy) { model.saveAbsence(plan, close) }
                 }
-                Note("Each trash turn is swapped with the next person who can take it, and $name does theirs later. Kitchen groups keep their week and show who's away.")
+                Note("Each trash turn is swapped with the next person who can take it, and $name does theirs later. A kitchen group swaps only when everyone in it is away; the group that covers gets that turn back later.")
             }
         }
     }

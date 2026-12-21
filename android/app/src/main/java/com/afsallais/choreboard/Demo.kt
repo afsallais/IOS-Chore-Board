@@ -34,9 +34,9 @@ class DemoBackend(today: LocalDate = LocalDate.now(), finished: Boolean = false)
     override suspend fun removeExpense(expense: Expense) = costs.update { all -> all.filter { it.id != expense.id } }
     override suspend fun remind(debt: Debt, config: HouseConfig, today: LocalDate) = nudged.add(debt)
     override suspend fun saveAbsence(absence: Absence, config: HouseConfig) =
-        state.update { it.copy(absences = it.absences + absence, overrides = it.overrides + absence.changes.associate { c -> c.due to c.to }) }
+        state.update { it.copy(absences = it.absences + absence, overrides = it.overrides + absence.changes.associate { c -> c.due to c.to }, kitchenAssigned = it.kitchenAssigned + absence.kitchenChanges.associate { c -> c.due to c.to }) }
     override suspend fun cancelAbsence(absence: Absence, config: HouseConfig) =
-        state.update { it.copy(absences = it.absences - absence, overrides = it.overrides - absence.changes.map { c -> c.due }.toSet()) }
+        state.update { it.copy(absences = it.absences - absence, overrides = it.overrides - absence.changes.map { c -> c.due }.toSet(), kitchenAssigned = it.kitchenAssigned - absence.kitchenChanges.map { c -> c.due }.toSet()) }
 
     private fun <T> Set<T>.with(item: T, on: Boolean) = if (on) this + item else this - item
     override fun board() = state

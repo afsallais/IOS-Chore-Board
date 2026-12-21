@@ -211,6 +211,32 @@ final class EmulatorTests: XCTestCase {
         XCTAssertEqual(state.absences, [])
     }
 
+    func testKitchenSkipIsSavedAndCancelled() async throws {
+        let db = try await connect(), service = ChoreService(db: db)
+        var config = HouseConfig()
+        config.people = [anna, ben]
+        config.nextPersonID = 5
+        config.makePairs()
+        try await service.save(SettingsPlan(editing: config, from: BoardState(), today: today))
+        var state = try await service.load(today: today)
+        let first = state.planning(Absence(personID: 0, from: today, to: due), today: today).absence
+        XCTAssertEqual(first.kitchenChanges, [])
+        try await service.save(first, config: config)
+        state = try await service.load(today: today)
+        let second = state.planning(Absence(personID: 4, from: today, to: due), today: today).absence
+        XCTAssertEqual(second.kitchenChanges.map(\.to), [BoardState.skipped])
+        try await service.save(second, config: config)
+        state = try await service.load(today: today)
+        XCTAssertEqual(state.kitchenTurn(on: today)?.skipped, true)
+        XCTAssertEqual(state.absences.first { $0.id == second.id }?.kitchenChanges, second.kitchenChanges)
+        let week = try await service.loadWeek(today: today)
+        XCTAssertEqual(week.kitchenTurn(on: today)?.skipped, true)
+        try await service.cancel(second, config: config)
+        state = try await service.load(today: today)
+        XCTAssertEqual(state.kitchenTurn(on: today)?.skipped, false)
+        XCTAssertEqual(state.kitchenDone, [])
+    }
+
     func testSignInIsRemembered() async throws {
         _ = try await connect()
         let env = ProcessInfo.processInfo.environment

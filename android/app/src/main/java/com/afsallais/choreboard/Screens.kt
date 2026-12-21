@@ -209,7 +209,7 @@ private fun TrashPanel(model: AppModel) {
     val who = board.trashPerson(due)
     val busy = "trash-$due" in model.busy
     val alerted = due in board.pendingAlerts
-    val next = "Next: ${board.trashPerson(due.plusWeeks(1))?.name ?: "—"}, ${due.plusWeeks(1).short}"
+    val next = "Next: ${board.trashPerson(due.plusWeeks(1))?.name ?: "—"} (${due.plusWeeks(1).short})"
     var confirm by remember { mutableStateOf(false) }
     Panel {
         if (done) DoneRow("Trash", who?.name ?: "—", next, busy) { model.setTrashDone(false, due) }
@@ -238,13 +238,18 @@ private fun TrashPanel(model: AppModel) {
 @Composable
 private fun KitchenPanel(model: AppModel) {
     val board = model.board ?: return
-    val turn = board.config.kitchenTurn(model.today)
+    val turn = board.kitchenTurn(model.today)
     if (turn == null) { Panel { Heading("Kitchen"); Text("No kitchen groups yet. Add them under Settings.", color = Muted) }; return }
     val busy = "kitchen-${turn.due}" in model.busy
     val names = board.config.names(turn.group)
-    val next = board.config.kitchenTurn(turn.index + 1)?.let { "Next: ${board.config.names(it.group)}, ${it.due.short}" }
+    val next = board.kitchenTurn(turn.index + 1)?.let { "Next: ${if (it.skipped) "nobody, everyone's away" else board.config.names(it.group)} (${it.due.short})" }
     Panel {
-        if (turn.due in board.kitchenDone) DoneRow("Kitchen", names, next, busy) { model.setKitchenDone(false, turn) }
+        if (turn.skipped) {
+            Heading("Kitchen")
+            Text("Everyone's away", color = Paper, style = sign(28))
+            Text("No cleaning needed this time.", color = Muted, fontWeight = FontWeight.Bold)
+            next?.let { NextLine(it) }
+        } else if (turn.due in board.kitchenDone) DoneRow("Kitchen", names, next, busy) { model.setKitchenDone(false, turn) }
         else {
             PanelTitle("Kitchen", model.me in turn.group.members)
             Text(names, color = Paper, style = sign(28))
@@ -276,7 +281,7 @@ private fun ScheduleScreen(model: AppModel, openAway: () -> Unit) {
         items(weeks, key = { it.toEpochDay() }) { due ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (due.dayOfMonth <= 7) Heading(due.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 22, Modifier.padding(top = 12.dp))
-                val turn = board.config.kitchenTurn(due)?.takeIf { it.due == due }
+                val turn = board.kitchenTurn(due)?.takeIf { it.due == due }
                 val person = board.trashPerson(due)
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (due == model.today.dueSunday) Frame else BoardBlue)
                     .clickable { open = due }.padding(14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -285,7 +290,8 @@ private fun ScheduleScreen(model: AppModel, openAway: () -> Unit) {
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         DutyLine(rememberVectorPainter(Icons.Default.Delete), person?.name ?: "—", due in board.trashDone, person?.id == model.me, board.override(due) != null)
-                        if (turn != null) DutyLine(painterResource(R.drawable.ic_kitchen), board.config.names(turn.group), due in board.kitchenDone, model.me in turn.group.members, false)
+                        if (turn != null) DutyLine(painterResource(R.drawable.ic_kitchen), if (turn.skipped) "No cleaning, everyone's away" else board.config.names(turn.group), due in board.kitchenDone,
+                            !turn.skipped && model.me in turn.group.members, due in board.kitchenAssigned)
                         if (turn != null) model.awayNote(turn)?.let { Text(it, Modifier.padding(start = 24.dp), color = Muted, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
@@ -315,9 +321,9 @@ private fun WeekSheet(model: AppModel, due: LocalDate, close: () -> Unit) {
             Choice("Trash", board.override(due)?.name ?: "Rotation (${board.config.rotationPerson(due)?.name})", !done && "reassign-$due" !in model.busy,
                 listOf<Pair<String, Person?>>("Rotation (${board.config.rotationPerson(due)?.name})" to null) + board.config.people.map { it.name to it }) { model.reassign(due, it) }
             SwitchRow("Trash done by ${board.trashPerson(due)?.name}", done, "trash-$due" !in model.busy) { model.setTrashDone(it, due) }
-            board.config.kitchenTurn(due)?.takeIf { it.due == due }?.let { turn ->
+            board.kitchenTurn(due)?.takeIf { it.due == due }?.let { turn ->
                 HorizontalDivider(color = Hairline)
-                SwitchRow("Kitchen done by ${board.config.names(turn.group)}", due in board.kitchenDone, "kitchen-$due" !in model.busy) { model.setKitchenDone(it, turn) }
+                if (turn.skipped) Text("Kitchen: everyone's away, so there's no cleaning this time.", color = Muted) else SwitchRow("Kitchen done by ${board.config.names(turn.group)}", due in board.kitchenDone, "kitchen-$due" !in model.busy) { model.setKitchenDone(it, turn) }
             }
         }
     }

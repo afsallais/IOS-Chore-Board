@@ -171,12 +171,17 @@ private struct KitchenPanel: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if let turn = model.config.kitchenTurn(on: model.today) {
+        if let turn = model.board?.kitchenTurn(on: model.today) {
             let done = model.board?.kitchenDone.contains(turn.due) == true
             let busy = model.busy.contains("kitchen-\(turn.due)")
-            let next = model.config.kitchenTurn(index: turn.index + 1).map { NextLine(who: model.names($0.group), due: $0.due) }
+            let next = model.board?.kitchenTurn(index: turn.index + 1).map { NextLine(who: $0.skipped ? "nobody, everyone's away" : model.names($0.group), due: $0.due) }
             Panel {
-                if done {
+                if turn.skipped {
+                    PanelTitle(title: "Kitchen")
+                    Text("Everyone's away").font(.sign(28, relativeTo: .title)).foregroundStyle(Color.paper)
+                    Text("No cleaning needed this time.").font(.headline).foregroundStyle(Color.muted)
+                    next
+                } else if done {
                     DoneRow(title: "Kitchen", who: model.names(turn.group), busy: busy, next: next) { Task { await model.setKitchenDone(false, turn: turn) } }
                 } else {
                     PanelTitle(title: "Kitchen", mine: model.me.map(turn.group.members.contains) == true)

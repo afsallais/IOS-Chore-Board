@@ -50,11 +50,11 @@ class ChoreWidget : AppWidgetProvider() {
             setTextViewText(R.id.trash_name, board.trashPerson(due)?.name ?: "—")
             setTextViewText(R.id.trash_status, status(due, today, due in board.trashDone))
             setTextViewText(R.id.trash_next, "Next: ${board.trashPerson(due.plusWeeks(1))?.name ?: "—"}")
-            val turn = board.config.kitchenTurn(today)
+            val turn = board.kitchenTurn(today)
             setViewVisibility(R.id.kitchen, if (wide && turn != null) View.VISIBLE else View.GONE)
             if (turn != null) {
-                setTextViewText(R.id.kitchen_name, board.config.names(turn.group))
-                setTextViewText(R.id.kitchen_status, status(turn.due, today, turn.due in board.kitchenDone))
+                setTextViewText(R.id.kitchen_name, if (turn.skipped) "Everyone's away" else board.config.names(turn.group))
+                setTextViewText(R.id.kitchen_status, if (turn.skipped) "No cleaning" else status(turn.due, today, turn.due in board.kitchenDone))
             }
             setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         }

@@ -79,7 +79,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             listOfNotNull(
                 Triple(due, "Trash is due today", "It's your week. Take it out, then mark it done.")
                     .takeIf { board.trashPerson(due)?.id == me && due !in board.trashDone },
-                board.config.kitchenTurn(due)?.takeIf { it.due == due && me in it.group.members && due !in board.kitchenDone && !board.isAway(me, due) }
+                board.kitchenTurn(due)?.takeIf { it.due == due && !it.skipped && me in it.group.members && due !in board.kitchenDone && !board.isAway(me, due) }
                     ?.let { Triple(due, "Kitchen cleaning is due today", "${it.group.name} is on duty.") })
         }
 

@@ -17,7 +17,9 @@ public struct KitchenGroup: Identifiable, Hashable, Codable, Sendable {
 public struct KitchenTurn: Hashable, Sendable {
     public let index: Int
     public let due: Day
-    public let group: KitchenGroup
+    public var group: KitchenGroup
+    /// Everyone was away, so there's no cleaning this time.
+    public var skipped = false
 }
 
 /// The shared `settings/config` document.
@@ -149,8 +151,23 @@ public struct BoardState: Hashable, Codable, Sendable {
     /// The pending "trash is full" alert for the current week, if any.
     public var pendingAlertID: String?
     public var absences: [Absence] = []
+    /// Kitchen turns given to another group, by due date. `BoardState.skipped` means everyone is away.
+    public var kitchenAssigned: [Day: Int] = [:]
+    public static let skipped = -1
 
     public init() {}
+
+    /// The cleaning turn as it really is, after swaps for people who are away.
+    public func kitchenTurn(index: Int) -> KitchenTurn? {
+        guard var turn = config.kitchenTurn(index: index), let id = kitchenAssigned[turn.due] else { return config.kitchenTurn(index: index) }
+        if id == Self.skipped { turn.skipped = true }
+        else if let group = config.activeGroups.first(where: { $0.id == id }) { turn.group = group }
+        return turn
+    }
+
+    public func kitchenTurn(on day: Day) -> KitchenTurn? {
+        config.kitchenTurn(on: day).flatMap { kitchenTurn(index: $0.index) }
+    }
 
     /// The override for this day's week, if it names someone who still lives here.
     public func override(on day: Day) -> Int? {

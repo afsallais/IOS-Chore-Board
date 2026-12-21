@@ -89,13 +89,19 @@ public struct Absence: Identifiable, Hashable, Codable, Sendable {
         public let due: Day, to: Int, before: Int?
         public init(due: Day, to: Int, before: Int?) { self.due = due; self.to = to; self.before = before }
     }
+    /// One changed kitchen turn. `to` is a group id or `BoardState.skipped`; `partner` is the turn it was swapped with.
+    public struct KitchenChange: Hashable, Codable, Sendable {
+        public let due: Day, to: Int, before: Int?, partner: Day?
+        public init(due: Day, to: Int, before: Int?, partner: Day?) { self.due = due; self.to = to; self.before = before; self.partner = partner }
+    }
     public let id: String
     public let personID: Int
     public let from: Day, to: Day
     public var changes: [Change]
+    public var kitchenChanges: [KitchenChange]
 
-    public init(id: String = Firestore.newID(), personID: Int, from: Day, to: Day, changes: [Change] = []) {
-        self.id = id; self.personID = personID; self.from = from; self.to = to; self.changes = changes
+    public init(id: String = Firestore.newID(), personID: Int, from: Day, to: Day, changes: [Change] = [], kitchenChanges: [KitchenChange] = []) {
+        self.id = id; self.personID = personID; self.from = from; self.to = to; self.changes = changes; self.kitchenChanges = kitchenChanges
     }
 
     public func covers(_ day: Day) -> Bool { from <= day && day <= to }
@@ -104,6 +110,20 @@ public struct Absence: Identifiable, Hashable, Codable, Sendable {
 extension BoardState {
     public func isAway(_ person: Int, on day: Day) -> Bool {
         absences.contains { $0.personID == person && $0.covers(day) }
+    }
+
+    /// Nobody in the group is around on that day.
+    public func isAway(_ group: KitchenGroup, on day: Day) -> Bool {
+        !group.members.isEmpty && group.members.allSatisfy { isAway($0, on: day) }
+    }
+
+    /// The swap that gave this kitchen turn to its group, as (other group, other turn's due date).
+    public func kitchenSwap(on due: Day) -> (group: KitchenGroup, due: Day)? {
+        for a in absences {
+            if let c = a.kitchenChanges.first(where: { $0.due == due }), let partner = c.partner, kitchenAssigned[due] == c.to,
+               let other = kitchenTurn(on: partner) { return (other.group, partner) }
+        }
+        return nil
     }
 
     /// Swaps each trash week whose Sunday falls in the absence with the next week that works for both people,
@@ -116,6 +136,7 @@ extension BoardState {
         var uncovered: [Day] = []
         var planned = absence
         planned.changes = []
+        planned.kitchenChanges = []
 
         var due = max(absence.from, today).dueSunday
         while due <= absence.to {
@@ -131,6 +152,36 @@ extension BoardState {
                 planned.changes.append(.init(due: week, to: person, before: board.overrides[week]))
                 board.overrides[week] = person
                 changed.insert(week)
+            }
+        }
+
+        // Kitchen: a group that's entirely away swaps with the next group that's free. The away group then takes
+        // that group's later turn, so whoever covered gets it back. With everyone away, there's simply no cleaning.
+        guard let first = board.config.kitchenTurn(on: max(absence.from, today)) else { return (planned, uncovered) }
+        var swapped: Set<Day> = []
+        var index = first.index
+        while let turn = board.kitchenTurn(index: index), turn.due <= absence.to {
+            defer { index += 1 }
+            guard turn.due >= today, !turn.skipped, !kitchenDone.contains(turn.due), turn.group.members.contains(me),
+                  board.isAway(turn.group, on: turn.due) else { continue }
+            let partner = (1...52).lazy.compactMap { board.kitchenTurn(index: index + $0) }.first { later in
+                !later.skipped && later.group.id != turn.group.id && !swapped.contains(later.due) && !board.kitchenDone.contains(later.due)
+                    && !board.isAway(later.group, on: turn.due) && !board.isAway(turn.group, on: later.due)
+            }
+            if let later = partner {
+                for (due, group, other) in [(turn.due, later.group.id, later.due), (later.due, turn.group.id, turn.due)] {
+                    planned.kitchenChanges.append(.init(due: due, to: group, before: board.kitchenAssigned[due], partner: other))
+                    board.kitchenAssigned[due] = group
+                    swapped.insert(due)
+                }
+            } else if board.config.activeGroups.allSatisfy({ board.isAway($0, on: turn.due) }) {
+                // If this group was only here to cover for another, it no longer has to be paid back.
+                if let swap = board.kitchenSwap(on: turn.due), swap.due > turn.due, !board.kitchenDone.contains(swap.due) {
+                    planned.kitchenChanges.append(.init(due: swap.due, to: turn.group.id, before: board.kitchenAssigned[swap.due], partner: nil))
+                    board.kitchenAssigned[swap.due] = turn.group.id
+                }
+                planned.kitchenChanges.append(.init(due: turn.due, to: BoardState.skipped, before: board.kitchenAssigned[turn.due], partner: nil))
+                board.kitchenAssigned[turn.due] = BoardState.skipped
             }
         }
         return (planned, uncovered)
