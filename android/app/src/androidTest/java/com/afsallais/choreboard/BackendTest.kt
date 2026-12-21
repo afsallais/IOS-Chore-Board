@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -151,7 +152,9 @@ class BackendTest {
         step = "backend.saveAbsence(absence, config)"
             backend.saveAbsence(absence, config)
         step = "val swapped = until { it.absences.isNotEmpty() && it.overrid"
-            val swapped = until { it.absences.isNotEmpty() && it.overrides.size == 2 }
+            var last: BoardState? = null
+            val swapped = withTimeoutOrNull(10_000) { backend.board().first { last = it; it.live && it.absences.isNotEmpty() && it.overrides.size == 2 } }
+                ?: throw AssertionError("Saw live=${last?.live} absences=${last?.absences} overrides=${last?.overrides} planned=$absence")
         step = "assertEquals(listOf(absence), swapped.absences)"
             assertEquals(listOf(absence), swapped.absences)
         step = "assertEquals(listOf(other, me), listOf(due, due.plusWeeks(1)"

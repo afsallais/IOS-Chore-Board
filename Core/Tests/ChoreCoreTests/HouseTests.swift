@@ -70,7 +70,7 @@ final class HouseTests: XCTestCase {
     }
 
     private func cleaners(_ board: BoardState, turns: Int) -> [Int?] {
-        (0..<turns).map { i in board.kitchenTurn(on: today.dueSunday + i * 7).map { $0.skipped ? nil : $0.group.id } }
+        (0..<turns).map { i in board.kitchenTurn(on: today.dueSunday + i * 7).flatMap { t -> Int? in t.skipped ? nil : t.group.id } }
     }
 
     private func away(_ person: Int, _ from: Day, _ to: Day, on b: BoardState) -> BoardState {
