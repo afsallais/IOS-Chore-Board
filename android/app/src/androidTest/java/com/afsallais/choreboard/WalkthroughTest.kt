@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -104,8 +105,13 @@ class WalkthroughTest {
             ui.waitUntilAtLeastOneExists(hasText("Check for updates"), 5_000)
             tap("People, dates and kitchen groups", scroll = true)
             ui.onNode(hasSetTextAction() and hasText("Add a person")).performScrollTo().performTextInput("Zoe")
-            tap("Add")
-            tap("Save")
+            // The keyboard can swallow the first tap while it slides in, so try Add until Save comes on.
+            val saveReady = hasText("Save") and isEnabled()
+            for (attempt in 1..3) {
+                tap("Add")
+                if (runCatching { ui.waitUntilAtLeastOneExists(saveReady, 2_000) }.isSuccess) break
+            }
+            ui.onNode(saveReady).performClick()
             ui.waitUntilDoesNotExist(hasText("Household"), 5_000)
 
             // An empty kitchen group is refused with an explanation.
